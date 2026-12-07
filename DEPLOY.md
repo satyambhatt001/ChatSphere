@@ -19,7 +19,7 @@ Do the steps in this order: each one gives you a value the next one needs.
 3. **Network Access** → add IP address `0.0.0.0/0` (Render's free servers don't have a fixed IP).
 4. **Connect** → **Drivers** → copy the connection string. Put your password in it and add the
    database name before the `?`, for example:
-   `mongodb+srv://chatsphere:PASSWORD@cluster0.xxxxx.mongodb.net/chatsphere?retryWrites=true&w=majority`
+   `mongodb+srv://<db-user>:<db-password>@<your-cluster-host>/chatsphere?retryWrites=true&w=majority`
 
 → This is `MONGODB_URI`.
 
