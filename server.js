@@ -49,7 +49,7 @@ io.use(async (socket, next) => {
             : await userModel.findOne({ email: decoded.email }));
         if (!dbUser) return reject(next, 'Authentication error');
 
-        socket.user = { _id: dbUser._id.toString(), name: dbUser.name || dbUser.email || dbUser.phone, email: dbUser.email };
+        socket.user = { _id: dbUser._id.toString(), name: dbUser.name || dbUser.email, email: dbUser.email };
 
         const projectId = socket.handshake.query.projectId;
         if (!projectId) {

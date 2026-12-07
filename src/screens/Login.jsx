@@ -4,14 +4,13 @@ import axios from '../config/axios'
 import { UserContext } from '../context/user.context'
 import AuthLayout from '../components/AuthLayout'
 import CodeStep from '../components/CodeStep'
-import { IdentifierField, PasswordField, ErrorNote } from '../components/AuthFields'
+import { EmailField, PasswordField, ErrorNote } from '../components/AuthFields'
 import { apiErrorMessage } from '../utils/apiError'
 
 const linkClass = 'font-semibold text-ink underline decoration-saffron decoration-2 underline-offset-4 hover:text-saffron-deep'
 
 const Login = () => {
-    const [ method, setMethod ] = useState('email')
-    const [ identifier, setIdentifier ] = useState('')
+    const [ email, setEmail ] = useState('')
     const [ password, setPassword ] = useState('')
     const [ error, setError ] = useState('')
     const [ isSubmitting, setIsSubmitting ] = useState(false)
@@ -20,17 +19,11 @@ const Login = () => {
     const { setUser } = useContext(UserContext)
     const navigate = useNavigate()
 
-    function switchMethod(m) {
-        setMethod(m)
-        setIdentifier('')
-        setError('')
-    }
-
     function submitDetails(e) {
         e.preventDefault()
         setError('')
         setIsSubmitting(true)
-        axios.post('/auth/login', { channel: method, identifier, password })
+        axios.post('/auth/login', { email, password })
             .then(res => setChallenge(res.data))
             .catch(err => setError(apiErrorMessage(err)))
             .finally(() => setIsSubmitting(false))
@@ -60,7 +53,7 @@ const Login = () => {
     return (
         <AuthLayout title="Log in" subtitle="Pick up where your team left off.">
             <form onSubmit={submitDetails} className="space-y-5" noValidate>
-                <IdentifierField method={method} onMethodChange={switchMethod} value={identifier} onChange={setIdentifier} />
+                <EmailField value={email} onChange={setEmail} />
                 <PasswordField value={password} onChange={setPassword} />
                 <div className="-mt-2 text-right">
                     <Link to="/forgot-password" className="text-sm text-mist hover:text-ink">Forgot password?</Link>
@@ -68,10 +61,10 @@ const Login = () => {
 
                 <ErrorNote>{error}</ErrorNote>
 
-                <button type="submit" disabled={isSubmitting || !identifier || !password} className="btn-ink w-full py-3 text-base">
+                <button type="submit" disabled={isSubmitting || !email || !password} className="btn-ink w-full py-3 text-base">
                     {isSubmitting ? 'Sending code…' : 'Continue'}
                 </button>
-                <p className="text-center text-xs text-mist">We’ll send a one-time code to confirm it’s you.</p>
+                <p className="text-center text-xs text-mist">We’ll email you a one-time code to confirm it’s you.</p>
             </form>
 
             <p className="mt-8 text-sm text-mist">

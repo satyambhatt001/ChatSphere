@@ -1,45 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react'
 
-// ---------- Email / Phone switch + input ----------
-export const IdentifierField = ({ method, onMethodChange, value, onChange, autoFocus = false }) => {
-    const isPhone = method === 'phone'
-    return (
-        <div>
-            <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-sky-deep p-1" role="tablist" aria-label="Use email or phone">
-                {[ [ 'email', 'Email', 'ri-mail-line' ], [ 'phone', 'Phone', 'ri-smartphone-line' ] ].map(([ key, label, icon ]) => (
-                    <button
-                        key={key}
-                        type="button"
-                        role="tab"
-                        aria-selected={method === key}
-                        onClick={() => onMethodChange(key)}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-semibold transition-colors ${method === key ? 'bg-paper text-ink shadow-sm' : 'text-mist hover:text-ink'}`}>
-                        <i className={icon} aria-hidden="true"></i>
-                        {label}
-                    </button>
-                ))}
-            </div>
-            <label className="label" htmlFor="identifier">{isPhone ? 'Phone number' : 'Email'}</label>
-            <input
-                id="identifier"
-                key={method}
-                type={isPhone ? 'tel' : 'email'}
-                inputMode={isPhone ? 'tel' : 'email'}
-                autoComplete={isPhone ? 'tel' : 'email'}
-                autoFocus={autoFocus}
-                required
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                className="field"
-                placeholder={isPhone ? '98765 43210' : 'you@example.com'}
-                aria-describedby={isPhone ? 'phone-hint' : undefined}
-            />
-            {isPhone && (
-                <p id="phone-hint" className="mt-1.5 text-xs text-mist">Indian numbers work without +91. For other countries, start with + and the country code.</p>
-            )}
-        </div>
-    )
-}
+// ---------- Email ----------
+export const EmailField = ({ value, onChange, autoFocus = false }) => (
+    <div>
+        <label className="label" htmlFor="email">Email</label>
+        <input
+            id="email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoFocus={autoFocus}
+            required
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className="field"
+            placeholder="you@example.com"
+        />
+    </div>
+)
 
 // ---------- 6-digit code boxes (typing, paste and SMS autofill) ----------
 export const OtpInput = ({ value, onChange, disabled = false, onComplete }) => {

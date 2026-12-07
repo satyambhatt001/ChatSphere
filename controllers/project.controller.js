@@ -177,7 +177,7 @@ export const addUserByCode = async (req, res) => {
         const other = await userModel.findOne({ userCode: code });
         if (!other) return res.status(404).json({ error: `No one has the ID ${code}. Check it and try again.` });
         if (project.users.some(id => String(id) === String(other._id))) {
-            return res.status(409).json({ error: `${other.name || other.email || other.phone} is already in this project.` });
+            return res.status(409).json({ error: `${other.name || other.email} is already in this project.` });
         }
 
         project.users.push(other._id);

@@ -1,9 +1,6 @@
 import crypto from 'crypto';
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import otpChallengeModel from '../models/otpChallenge.model.js';
-import {
-    sendEmailCode, smsConfigured, startSmsVerification, checkSmsVerification, printSmsCode,
-} from './notify.service.js';
+import { sendEmailCode } from './notify.service.js';
 
 export const CODE_TTL_MS = 10 * 60 * 1000;   // codes work for 10 minutes
 export const RESEND_COOLDOWN_MS = 30 * 1000; // wait 30s between sends
@@ -19,18 +16,9 @@ export function normalizeEmail(value = '') {
     return EMAIL_RE.test(email) && email.length <= 50 ? email : null;
 }
 
-// Numbers without a country code are treated as Indian (+91)
-export function normalizePhone(value = '') {
-    const parsed = parsePhoneNumberFromString(String(value).trim(), 'IN');
-    return parsed && parsed.isValid() ? parsed.number : null; // E.164
-}
-
-export function maskDestination(channel, destination) {
-    if (channel === 'email') {
-        const [ local, domain ] = destination.split('@');
-        return `${local.slice(0, 2)}${'•'.repeat(Math.max(1, local.length - 2))}@${domain}`;
-    }
-    return `${destination.slice(0, 3)} •••• ••${destination.slice(-4)}`;
+export function maskDestination(destination) {
+    const [ local, domain ] = destination.split('@');
+    return `${local.slice(0, 2)}${'•'.repeat(Math.max(1, local.length - 2))}@${domain}`;
 }
 
 // ---------- codes ----------
@@ -46,14 +34,9 @@ function sameHash(a, b) {
 }
 
 async function deliver(challenge) {
-    if (challenge.channel === 'sms' && challenge.provider === 'twilio') {
-        await startSmsVerification(challenge.destination);
-        return;
-    }
     const code = newCode();
     challenge.codeHash = hashCode(code);
-    if (challenge.channel === 'email') await sendEmailCode(challenge.destination, code, challenge.purpose);
-    else printSmsCode(challenge.destination, code);
+    await sendEmailCode(challenge.destination, code, challenge.purpose);
 }
 
 export class OtpError extends Error {
@@ -63,7 +46,7 @@ export class OtpError extends Error {
     }
 }
 
-export async function createChallenge({ purpose, channel, destination, user = null, payload, send = true }) {
+export async function createChallenge({ purpose, destination, user = null, payload, send = true }) {
     const since = new Date(Date.now() - 15 * 60 * 1000);
     const recent = await otpChallengeModel.countDocuments({ destination, createdAt: { $gte: since } });
     if (recent >= MAX_CHALLENGES_PER_DESTINATION) {
@@ -71,8 +54,7 @@ export async function createChallenge({ purpose, channel, destination, user = nu
     }
 
     const challenge = new otpChallengeModel({
-        purpose, channel, destination, user, payload,
-        provider: channel === 'sms' && smsConfigured() ? 'twilio' : 'local',
+        purpose, channel: 'email', destination, user, payload,
         expiresAt: new Date(Date.now() + CODE_TTL_MS),
     });
 
@@ -81,7 +63,7 @@ export async function createChallenge({ purpose, channel, destination, user = nu
             await deliver(challenge);
         } catch (err) {
             console.error('Code delivery failed:', err.message);
-            throw new OtpError(`We couldn’t send the code. ${channel === 'sms' ? 'Check the phone number' : 'Check the email address'} and try again.`, 502);
+            throw new OtpError('We couldn’t send the code. Check the email address and try again.', 502);
         }
     }
     await challenge.save();
@@ -126,8 +108,6 @@ export async function checkChallengeCode(challenge, code) {
     let ok = false;
     if (challenge.purpose === 'reset' && !challenge.user) {
         ok = false; // no account behind this request: no code can match
-    } else if (challenge.provider === 'twilio') {
-        ok = await checkSmsVerification(challenge.destination, clean);
     } else {
         ok = sameHash(hashCode(clean), challenge.codeHash);
     }
@@ -148,7 +128,7 @@ export function describeChallenge(challenge) {
     return {
         challengeId: String(challenge._id),
         channel: challenge.channel,
-        destination: maskDestination(challenge.channel, challenge.destination),
+        destination: maskDestination(challenge.destination),
         resendIn: Math.max(0, Math.ceil((RESEND_COOLDOWN_MS - (Date.now() - challenge.lastSentAt.getTime())) / 1000)),
         expiresAt: challenge.expiresAt,
     };

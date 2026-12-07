@@ -1,21 +1,13 @@
 import userModel from '../models/user.model.js';
 import {
-    OtpError, normalizeEmail, normalizePhone, createChallenge, resendChallenge,
+    OtpError, normalizeEmail, createChallenge, resendChallenge,
     loadChallenge, checkChallengeCode, describeChallenge,
 } from '../services/otp.service.js';
 
-// "phone" in the request means the SMS channel
-const channelOf = (value) => (value === 'phone' || value === 'sms' ? 'sms' : 'email');
-
-function readIdentifier(channel, identifier) {
-    if (channel === 'email') {
-        const email = normalizeEmail(identifier);
-        if (!email) throw new OtpError('Enter a valid email address.');
-        return { field: 'email', value: email };
-    }
-    const phone = normalizePhone(identifier);
-    if (!phone) throw new OtpError('Enter a valid phone number, with the country code if you’re outside India.');
-    return { field: 'phone', value: phone };
+function readEmail(value) {
+    const email = normalizeEmail(value);
+    if (!email) throw new OtpError('Enter a valid email address.');
+    return email;
 }
 
 function checkPassword(password) {
@@ -48,36 +40,31 @@ function handle(fn) {
 
 // Step 1 of sign-up: check details, send a code. The account is created only after the code is confirmed.
 export const register = handle(async (req, res) => {
-    const channel = channelOf(req.body.channel);
     const name = String(req.body.name || '').trim();
     if (name.length < 1 || name.length > 40) throw new OtpError('Enter your name (up to 40 characters).');
-    const { field, value } = readIdentifier(channel, req.body.identifier);
+    const email = readEmail(req.body.email);
     const password = checkPassword(req.body.password);
 
-    if (await userModel.exists({ [ field ]: value })) {
-        throw new OtpError(`There’s already an account with this ${field === 'email' ? 'email' : 'phone number'}. Log in instead.`, 409);
+    if (await userModel.exists({ email })) {
+        throw new OtpError('There’s already an account with this email. Log in instead.', 409);
     }
 
     const challenge = await createChallenge({
         purpose: 'signup',
-        channel,
-        destination: value,
-        payload: { name, [ field ]: value, passwordHash: await userModel.hashPassword(password) },
+        destination: email,
+        payload: { name, email, passwordHash: await userModel.hashPassword(password) },
     });
     res.status(202).json(describeChallenge(challenge));
 });
 
-// Step 1 of log-in: check the password, then send a code to the same email/phone
+// Step 1 of log-in: check the password, then send a code to the account's email
 export const login = handle(async (req, res) => {
-    const channel = channelOf(req.body.channel);
-    const { field, value } = readIdentifier(channel, req.body.identifier);
-    const user = await userModel.findOne({ [ field ]: value }).select('+password');
+    const email = readEmail(req.body.email);
+    const user = await userModel.findOne({ email }).select('+password');
     const passwordOk = user && await user.isValidPassword(String(req.body.password || ''));
-    if (!passwordOk) {
-        throw new OtpError(`Wrong ${field === 'email' ? 'email' : 'phone number'} or password.`, 401);
-    }
+    if (!passwordOk) throw new OtpError('Wrong email or password.', 401);
 
-    const challenge = await createChallenge({ purpose: 'login', channel, destination: value, user: user._id });
+    const challenge = await createChallenge({ purpose: 'login', destination: email, user: user._id });
     res.status(202).json(describeChallenge(challenge));
 });
 
@@ -87,7 +74,7 @@ export const verify = handle(async (req, res) => {
     if (challenge.purpose === 'reset') throw new OtpError('Use the password reset screen for this code.');
     await checkChallengeCode(challenge, req.body.code);
 
-    const verifiedFlag = challenge.channel === 'email' ? 'emailVerified' : 'phoneVerified';
+    const verifiedFlag = 'emailVerified';
     let user;
     if (challenge.purpose === 'signup') {
         const { passwordHash, ...details } = challenge.payload;
@@ -112,11 +99,10 @@ export const resend = handle(async (req, res) => {
 
 // Forgot password: always answers the same way so nobody can probe which accounts exist
 export const forgot = handle(async (req, res) => {
-    const channel = channelOf(req.body.channel);
-    const { field, value } = readIdentifier(channel, req.body.identifier);
-    const user = await userModel.findOne({ [ field ]: value });
+    const email = readEmail(req.body.email);
+    const user = await userModel.findOne({ email });
     const challenge = await createChallenge({
-        purpose: 'reset', channel, destination: value, user: user?._id || null, send: Boolean(user),
+        purpose: 'reset', destination: email, user: user?._id || null, send: Boolean(user),
     });
     res.status(202).json(describeChallenge(challenge));
 });
@@ -130,7 +116,7 @@ export const reset = handle(async (req, res) => {
     const user = await userModel.findById(challenge.user);
     if (!user) throw new OtpError('This account no longer exists.', 404);
     user.password = await userModel.hashPassword(password);
-    user[ challenge.channel === 'email' ? 'emailVerified' : 'phoneVerified' ] = true;
+    user.emailVerified = true;
     await user.save();
     await challenge.deleteOne();
     res.json(await signIn(user));

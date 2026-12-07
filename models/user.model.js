@@ -27,26 +27,16 @@ const userSchema = new mongoose.Schema({
     maxLength: [40, "Name must be 40 characters or fewer"],
   },
 
-  // An account has an email, a phone number, or both (sparse: either may be missing)
   email: {
     type: String,
+    required: true,
     unique: true,
-    sparse: true,
     trim: true,
     lowercase: true,
     minLength: [6, "Email must be atleast 6 characters Long"],
     maxLength: [50, "Email must not be longer than 50 characters"],
   },
   emailVerified: { type: Boolean, default: false },
-
-  // E.164 format, e.g. +919876543210
-  phone: {
-    type: String,
-    unique: true,
-    sparse: true,
-    trim: true,
-  },
-  phoneVerified: { type: Boolean, default: false },
 
   password: {
     type: String,
@@ -61,12 +51,6 @@ const userSchema = new mongoose.Schema({
     sparse: true,
     index: true,
   },
-});
-
-userSchema.pre("validate", function () {
-  if (!this.email && !this.phone) {
-    this.invalidate("email", "An email address or phone number is required");
-  }
 });
 
 // Give every new user a unique code (retry on the rare collision)
@@ -109,10 +93,10 @@ userSchema.methods.generateJWT = async function () {
 
 // What other people may see about a user
 userSchema.methods.toPublic = function () {
-  return { _id: String(this._id), name: this.name, email: this.email, phone: this.phone, userCode: this.userCode };
+  return { _id: String(this._id), name: this.name, email: this.email, userCode: this.userCode };
 };
 
-export const PUBLIC_FIELDS = "name email phone userCode";
+export const PUBLIC_FIELDS = "name email userCode";
 
 const User = mongoose.model("user", userSchema);
 

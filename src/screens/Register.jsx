@@ -4,13 +4,12 @@ import axios from '../config/axios'
 import { UserContext } from '../context/user.context'
 import AuthLayout from '../components/AuthLayout'
 import CodeStep from '../components/CodeStep'
-import { IdentifierField, PasswordField, ErrorNote } from '../components/AuthFields'
+import { EmailField, PasswordField, ErrorNote } from '../components/AuthFields'
 import { apiErrorMessage } from '../utils/apiError'
 
 const Register = () => {
     const [ name, setName ] = useState('')
-    const [ method, setMethod ] = useState('email')
-    const [ identifier, setIdentifier ] = useState('')
+    const [ email, setEmail ] = useState('')
     const [ password, setPassword ] = useState('')
     const [ error, setError ] = useState('')
     const [ isSubmitting, setIsSubmitting ] = useState(false)
@@ -23,7 +22,7 @@ const Register = () => {
         e.preventDefault()
         setError('')
         setIsSubmitting(true)
-        axios.post('/auth/register', { name, channel: method, identifier, password })
+        axios.post('/auth/register', { name, email, password })
             .then(res => setChallenge(res.data))
             .catch(err => setError(apiErrorMessage(err)))
             .finally(() => setIsSubmitting(false))
@@ -51,7 +50,7 @@ const Register = () => {
     }
 
     return (
-        <AuthLayout title="Create your account" subtitle="Sign up with your email or phone number.">
+        <AuthLayout title="Create your account" subtitle="It takes a minute. We’ll confirm your email with a code.">
             <form onSubmit={submitDetails} className="space-y-5" noValidate>
                 <div>
                     <label className="label" htmlFor="name">Your name</label>
@@ -59,16 +58,16 @@ const Register = () => {
                         value={name} onChange={(e) => setName(e.target.value)}
                         className="field" placeholder="How others will see you" />
                 </div>
-                <IdentifierField method={method} onMethodChange={(m) => { setMethod(m); setIdentifier('') }} value={identifier} onChange={setIdentifier} />
+                <EmailField value={email} onChange={setEmail} />
                 <PasswordField value={password} onChange={setPassword} isNew />
 
                 <ErrorNote>{error}</ErrorNote>
 
-                <button type="submit" disabled={isSubmitting || !name.trim() || !identifier || !password} className="btn-ink w-full py-3 text-base">
+                <button type="submit" disabled={isSubmitting || !name.trim() || !email || !password} className="btn-ink w-full py-3 text-base">
                     {isSubmitting ? 'Sending code…' : 'Continue'}
                 </button>
                 <p className="text-center text-xs text-mist">
-                    We’ll send a one-time code to your {method === 'phone' ? 'phone' : 'email'} to confirm it’s yours.
+                    We’ll email you a one-time code to confirm the address is yours.
                 </p>
             </form>
 

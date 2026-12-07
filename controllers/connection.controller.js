@@ -8,8 +8,8 @@ async function currentUser(req) {
     return userModel.findById(req.user._id);
 }
 
-const publicUser = (u) => u && ({ _id: String(u._id), name: u.name, email: u.email, phone: u.phone, userCode: u.userCode });
-const labelOf = (u) => u?.name || u?.email || u?.phone;
+const publicUser = (u) => u && ({ _id: String(u._id), name: u.name, email: u.email, userCode: u.userCode });
+const labelOf = (u) => u?.name || u?.email;
 
 // Shape a connection from one user's point of view
 export async function describeConnection(conn, meId) {

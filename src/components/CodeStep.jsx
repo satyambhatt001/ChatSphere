@@ -38,12 +38,10 @@ const CodeStep = ({ challenge, setChallenge, onSubmit, onBack, submitLabel = 'Co
         }
     }
 
-    const where = challenge.channel === 'sms' ? 'by SMS to' : 'to'
-
     return (
         <form onSubmit={(e) => { e.preventDefault(); submit() }} className="space-y-5" noValidate>
             <p className="text-ink">
-                We sent a 6-digit code {where} <span className="font-semibold">{challenge.destination}</span>.
+                We emailed a 6-digit code to <span className="font-semibold">{challenge.destination}</span>.
             </p>
 
             <OtpInput value={code} onChange={setCode} disabled={isBusy} onComplete={(v) => !children && submit(v)} />
@@ -57,10 +55,12 @@ const CodeStep = ({ challenge, setChallenge, onSubmit, onBack, submitLabel = 'Co
                 {isBusy ? 'Checking…' : submitLabel}
             </button>
 
+            <p className="text-xs text-mist">Can’t find it? Check your spam folder.</p>
+
             <div className="flex items-center justify-between">
                 <ResendButton seconds={challenge.resendIn ?? 30} onResend={resend} />
                 <button type="button" onClick={onBack} className="text-sm text-mist hover:text-ink">
-                    {challenge.channel === 'sms' ? 'Wrong number?' : 'Wrong email?'}
+                    Wrong email?
                 </button>
             </div>
         </form>

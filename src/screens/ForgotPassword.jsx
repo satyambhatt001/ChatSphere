@@ -4,12 +4,11 @@ import axios from '../config/axios'
 import { UserContext } from '../context/user.context'
 import AuthLayout from '../components/AuthLayout'
 import CodeStep from '../components/CodeStep'
-import { IdentifierField, PasswordField, ErrorNote } from '../components/AuthFields'
+import { EmailField, PasswordField, ErrorNote } from '../components/AuthFields'
 import { apiErrorMessage } from '../utils/apiError'
 
 const ForgotPassword = () => {
-    const [ method, setMethod ] = useState('email')
-    const [ identifier, setIdentifier ] = useState('')
+    const [ email, setEmail ] = useState('')
     const [ newPassword, setNewPassword ] = useState('')
     const [ error, setError ] = useState('')
     const [ isSubmitting, setIsSubmitting ] = useState(false)
@@ -22,7 +21,7 @@ const ForgotPassword = () => {
         e.preventDefault()
         setError('')
         setIsSubmitting(true)
-        axios.post('/auth/forgot', { channel: method, identifier })
+        axios.post('/auth/forgot', { email })
             .then(res => setChallenge(res.data))
             .catch(err => setError(apiErrorMessage(err)))
             .finally(() => setIsSubmitting(false))
@@ -37,7 +36,7 @@ const ForgotPassword = () => {
 
     if (challenge) {
         return (
-            <AuthLayout title="Set a new password" subtitle="If an account uses these details, a code is on its way.">
+            <AuthLayout title="Set a new password" subtitle="If an account uses this email, a code is on its way.">
                 <CodeStep
                     challenge={challenge}
                     setChallenge={setChallenge}
@@ -52,11 +51,11 @@ const ForgotPassword = () => {
     }
 
     return (
-        <AuthLayout title="Reset your password" subtitle="We’ll send a code to the email or phone on your account.">
+        <AuthLayout title="Reset your password" subtitle="We’ll email a code to the address on your account.">
             <form onSubmit={requestCode} className="space-y-5" noValidate>
-                <IdentifierField method={method} onMethodChange={(m) => { setMethod(m); setIdentifier('') }} value={identifier} onChange={setIdentifier} autoFocus />
+                <EmailField value={email} onChange={setEmail} autoFocus />
                 <ErrorNote>{error}</ErrorNote>
-                <button type="submit" disabled={isSubmitting || !identifier} className="btn-ink w-full py-3 text-base">
+                <button type="submit" disabled={isSubmitting || !email} className="btn-ink w-full py-3 text-base">
                     {isSubmitting ? 'Sending code…' : 'Send code'}
                 </button>
             </form>

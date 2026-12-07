@@ -52,7 +52,7 @@ export const AvatarStack = ({ users = [], max = 4, size = 'xs', onlineIds }) => 
     return (
         <div className="flex -space-x-1.5">
             {shown.map(u => (
-                <Avatar key={u._id || u.email || u} name={u.name || u.email || u.phone || String(u)} size={size} online={onlineIds?.has(String(u._id))} className="ring-2 ring-paper" />
+                <Avatar key={u._id || u.email || u} name={u.name || u.email || String(u)} size={size} online={onlineIds?.has(String(u._id))} className="ring-2 ring-paper" />
             ))}
             {extra > 0 && (
                 <span className={`inline-flex items-center justify-center rounded-full bg-sky-deep font-semibold text-ink ring-2 ring-paper ${SIZES[ size ]}`}>
