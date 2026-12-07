@@ -82,6 +82,11 @@ export const addUsersToProject = async ({ projectId, users, userId }) => {
         throw new Error("User not belong to this project")
     }
 
+    const blocked = new Set((project.blocked || []).map(String))
+    if (users.some(id => blocked.has(String(id)))) {
+        throw new Error("Someone you picked is blocked from this project. The owner can unblock them first.")
+    }
+
     const updatedProject = await projectModel.findOneAndUpdate({
         _id: projectId
     }, {
@@ -111,7 +116,7 @@ export const getProjectById = async ({ projectId }) => {
 
     const project = await projectModel.findOne({
         _id: projectId
-    }).populate('users', 'name email userCode')
+    }).populate('users', 'name email userCode').populate('blocked', 'name email userCode')
 
     return project;
 }

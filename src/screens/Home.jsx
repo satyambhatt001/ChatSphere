@@ -1,7 +1,7 @@
 import React, { useContext, useState, useEffect, useRef } from 'react'
 import { UserContext } from '../context/user.context'
 import axios from "../config/axios"
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import AppHeader from '../components/AppHeader'
 import { AvatarStack } from '../components/Avatar'
 import { apiErrorMessage } from '../utils/apiError'
@@ -64,6 +64,8 @@ const Home = () => {
     }
 
     const navigate = useNavigate()
+    const location = useLocation()
+    const [ notice, setNotice ] = useState(location.state?.notice || '')
 
     function openModal() {
         setIsModalOpen(true)
@@ -138,6 +140,13 @@ const Home = () => {
                         New project
                     </button>
                 </div>
+
+                {notice && (
+                    <div role="status" className="mt-6 flex items-center justify-between gap-3 rounded-2xl bg-saffron-soft px-4 py-3 text-sm text-ink">
+                        {notice}
+                        <button onClick={() => setNotice('')} aria-label="Dismiss" className="text-mist hover:text-ink"><i className="ri-close-line" aria-hidden="true"></i></button>
+                    </div>
+                )}
 
                 {isLoading ? (
                     <p className="mt-16 text-mist">Loading your projects…</p>

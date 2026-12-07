@@ -25,6 +25,9 @@ router.get("/all", authMiddleware.authUser, projectController.getAllProject);
 router.patch("/:projectId", authMiddleware.authUser, projectController.renameProject);
 router.delete("/:projectId", authMiddleware.authUser, projectController.deleteProject);
 router.post("/:projectId/leave", authMiddleware.authUser, projectController.leaveProject);
+router.delete("/:projectId/members/:userId", authMiddleware.authUser, projectController.removeMember);
+router.post("/:projectId/members/:userId/block", authMiddleware.authUser, projectController.blockMember);
+router.delete("/:projectId/blocked/:userId", authMiddleware.authUser, projectController.unblockMember);
 
 router.put(
   "/add-user",

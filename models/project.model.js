@@ -19,6 +19,13 @@ const projectSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'user'
     },
+    // People the owner removed and doesn't want added back
+    blocked: [
+        {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'user'
+        }
+    ],
     fileTree:{
         type: Object,
         default:{}

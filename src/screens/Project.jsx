@@ -289,6 +289,9 @@ const ProjectView = ({ location }) => {
         socket.on('connect_error', err => setChatError(`Chat not connected: ${err.message}`))
         socket.on('message-error', data => setChatError(data?.error || 'Message could not be sent.'))
         socket.on('presence', data => setOnlineIds(new Set(data?.online || [])))
+        socket.on('removed-from-project', () => {
+            navigate('/projects', { state: { notice: `You were removed from “${location.state.project.name}”.` } })
+        })
         socket.on('ai-thinking', data => setAiThinking(Boolean(data?.isThinking)))
 
         // Clear a typing indicator if we stop hearing from that person
@@ -359,6 +362,40 @@ const ProjectView = ({ location }) => {
 
 
     const [ runStatus, setRunStatus ] = useState('idle') // idle | installing | running
+
+    // ---------- Remove / block collaborators (owner only) ----------
+    const ownerId = String(project.owner || project.users?.[ 0 ]?._id || project.users?.[ 0 ] || '')
+    const amOwner = ownerId === String(user?._id)
+    const [ memberDialog, setMemberDialog ] = useState(null) // { type: 'remove' | 'block', member }
+    const [ memberError, setMemberError ] = useState('')
+    const [ isMemberBusy, setIsMemberBusy ] = useState(false)
+
+    async function confirmMemberAction() {
+        const { type, member } = memberDialog
+        setMemberError('')
+        setIsMemberBusy(true)
+        try {
+            const res = type === 'block'
+                ? await axios.post(`/projects/${project._id}/members/${member._id}/block`)
+                : await axios.delete(`/projects/${project._id}/members/${member._id}`)
+            setProject(res.data.project)
+            setMemberDialog(null)
+        } catch (err) {
+            const data = err.response?.data
+            setMemberError(data?.error || 'Something went wrong. Please try again.')
+        } finally {
+            setIsMemberBusy(false)
+        }
+    }
+
+    async function unblock(member) {
+        try {
+            const res = await axios.delete(`/projects/${project._id}/blocked/${member._id}`)
+            setProject(res.data.project)
+        } catch (err) {
+            console.log(err)
+        }
+    }
 
     // ---------- Rename / delete files ----------
     const [ fileDialog, setFileDialog ] = useState(null) // { type: 'rename' | 'delete', file }
@@ -590,18 +627,49 @@ const ProjectView = ({ location }) => {
                         </button>
                     </header>
                     <ul className="flex flex-col p-2">
-                        {project.users && project.users.map(member => (
-                            <li key={member._id || member} className="flex items-center gap-3 rounded-xl p-3">
-                                <Avatar name={labelOf(member)} size="md" online={onlineIds.has(String(member._id))} />
-                                <div className='min-w-0'>
-                                    <p className='truncate font-medium'>{labelOf(member)}</p>
-                                    <p className='text-xs text-mist'>
-                                        {String(member._id) === String(user?._id) ? 'You' : onlineIds.has(String(member._id)) ? 'Online now' : 'Offline'}
-                                    </p>
-                                </div>
-                            </li>
-                        ))}
+                        {project.users && project.users.map(member => {
+                            const isMe = String(member._id) === String(user?._id)
+                            const isOwnerRow = String(member._id) === ownerId
+                            return (
+                                <li key={member._id || member} className="flex items-center gap-3 rounded-xl p-3 hover:bg-sky">
+                                    <Avatar name={labelOf(member)} size="md" online={onlineIds.has(String(member._id))} />
+                                    <div className='min-w-0 flex-grow'>
+                                        <p className='flex items-center gap-2 truncate font-medium'>
+                                            <span className='truncate'>{labelOf(member)}</span>
+                                            {isOwnerRow && <span className='shrink-0 rounded-md bg-saffron-soft px-1.5 py-0.5 text-[11px] font-semibold text-saffron-deep'>Owner</span>}
+                                        </p>
+                                        <p className='text-xs text-mist'>
+                                            {isMe ? 'You' : onlineIds.has(String(member._id)) ? 'Online now' : 'Offline'}
+                                        </p>
+                                    </div>
+                                    {amOwner && !isMe && (
+                                        <KebabMenu
+                                            label={`Options for ${labelOf(member)}`}
+                                            buttonClassName='flex h-8 w-8 items-center justify-center rounded-lg text-mist hover:bg-sky-deep hover:text-ink'
+                                            items={[
+                                                { label: 'Remove from project', icon: 'ri-user-unfollow-line', onClick: () => { setMemberError(''); setMemberDialog({ type: 'remove', member }) } },
+                                                { label: 'Block', icon: 'ri-forbid-line', danger: true, onClick: () => { setMemberError(''); setMemberDialog({ type: 'block', member }) } },
+                                            ]}
+                                        />
+                                    )}
+                                </li>
+                            )
+                        })}
                     </ul>
+                    {amOwner && project.blocked?.length > 0 && (
+                        <div className='border-t border-line p-2'>
+                            <p className='px-3 pb-1 pt-2 text-sm font-semibold'>Blocked</p>
+                            <ul>
+                                {project.blocked.map(b => (
+                                    <li key={b._id} className='flex items-center gap-3 rounded-xl p-3'>
+                                        <Avatar name={labelOf(b)} size="sm" />
+                                        <span className='min-w-0 flex-grow truncate text-sm text-mist'>{labelOf(b)}</span>
+                                        <button onClick={() => unblock(b)} className='text-sm font-semibold text-ink underline decoration-saffron decoration-2 underline-offset-4 hover:text-saffron-deep'>Unblock</button>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                     <div className='mt-auto border-t border-line p-4'>
                         <button onClick={() => { setIsSidePanelOpen(false); setIsModalOpen(true) }} className='btn-primary w-full'>
                             <i className="ri-user-add-line" aria-hidden="true"></i>
@@ -736,6 +804,31 @@ const ProjectView = ({ location }) => {
                     </div>
                 )}
             </section>
+
+            {/* ---------- Remove / block collaborator ---------- */}
+            {memberDialog && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs" onClick={() => !isMemberBusy && setMemberDialog(null)}>
+                    <div role="dialog" aria-modal="true" aria-labelledby="member-dialog-title"
+                        className="w-full max-w-md rounded-3xl bg-paper p-7" onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => { if (e.key === 'Escape' && !isMemberBusy) setMemberDialog(null) }}>
+                        <h2 id="member-dialog-title" className="text-2xl font-bold">
+                            {memberDialog.type === 'block' ? `Block ${labelOf(memberDialog.member)}?` : `Remove ${labelOf(memberDialog.member)}?`}
+                        </h2>
+                        <p className="mt-2 text-mist">
+                            {memberDialog.type === 'block'
+                                ? `They’re removed from ${project.name} right away and nobody can add them back until you unblock them.`
+                                : `They’re removed from ${project.name} right away. You or another member can add them back later.`}
+                        </p>
+                        {memberError && <p role="alert" className="mt-3 text-sm text-red-700">{memberError}</p>}
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button type="button" className="btn-ghost" onClick={() => setMemberDialog(null)} autoFocus>Cancel</button>
+                            <button onClick={confirmMemberAction} disabled={isMemberBusy} className="btn bg-red-600 text-white hover:bg-red-700">
+                                {isMemberBusy ? 'Working…' : memberDialog.type === 'block' ? 'Block' : 'Remove'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* ---------- Rename / delete file ---------- */}
             {fileDialog && (
