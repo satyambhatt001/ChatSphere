@@ -9,7 +9,7 @@ import mongoose from 'mongoose';
 import projectModel from './models/project.model.js';
 import userModel from './models/user.model.js';
 import messageModel from './models/message.model.js';
-import { generateResult } from './services/ai.service.js';
+import { generateResult, friendlyAiError } from './services/ai.service.js';
 import { setIO } from './services/realtime.js';
 import { handleDirectChatSocket } from './services/directChat.socket.js';
 
@@ -151,11 +151,7 @@ io.on('connection', socket => {
                     }
                 } catch (err) {
                     console.error('AI error:', err.message);
-                    aiText = JSON.stringify({
-                        text: process.env.GOOGLE_AI_KEY
-                            ? `Sorry, the AI request failed: ${err.message}`
-                            : 'The AI assistant is not set up yet. Add GOOGLE_AI_KEY to the .env file and restart the server.'
-                    });
+                    aiText = JSON.stringify({ text: friendlyAiError(err) });
                 }
 
                 const aiSaved = await messageModel.create({

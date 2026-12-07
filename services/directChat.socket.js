@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import connectionModel from '../models/connection.model.js';
 import directMessageModel from '../models/directMessage.model.js';
-import { answerInChat } from './ai.service.js';
+import { answerInChat, friendlyAiError } from './ai.service.js';
 import { userRoom, emitToUser, markOnline, markOffline } from './realtime.js';
 
 // Find an accepted chat the user belongs to, and the other person's id
@@ -86,11 +86,7 @@ export function handleDirectChatSocket(io, socket) {
                     });
                 } catch (err) {
                     console.error('AI error:', err.message);
-                    aiText = JSON.stringify({
-                        text: process.env.GOOGLE_AI_KEY
-                            ? `Sorry, the AI request failed: ${err.message}`
-                            : 'The AI assistant is not set up yet. Add GOOGLE_AI_KEY to the .env file and restart the server.',
-                    });
+                    aiText = JSON.stringify({ text: friendlyAiError(err) });
                 }
 
                 const aiSaved = await directMessageModel.create({
