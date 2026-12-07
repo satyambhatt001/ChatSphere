@@ -9,6 +9,7 @@ import Avatar, { AvatarStack } from '../components/Avatar'
 import Editor from '@monaco-editor/react'
 import { languageFor } from '../config/monaco'
 import TerminalPanel, { appendOutput } from '../components/TerminalPanel'
+import KebabMenu from '../components/KebabMenu'
 
 import { labelOf, firstNameOf } from '../utils/people'
 import { downloadMessages, safeFileName } from '../utils/csv'
@@ -359,6 +360,50 @@ const ProjectView = ({ location }) => {
 
     const [ runStatus, setRunStatus ] = useState('idle') // idle | installing | running
 
+    // ---------- Rename / delete files ----------
+    const [ fileDialog, setFileDialog ] = useState(null) // { type: 'rename' | 'delete', file }
+    const [ newFileName, setNewFileName ] = useState('')
+    const [ fileError, setFileError ] = useState('')
+
+    function openFileDialog(type, file) {
+        setFileDialog({ type, file })
+        setNewFileName(file)
+        setFileError('')
+    }
+
+    function renameFile(e) {
+        e.preventDefault()
+        const from = fileDialog.file
+        const to = newFileName.trim()
+        if (!to) return setFileError('Enter a file name.')
+        if (to === from) return setFileDialog(null)
+        if (/[\/\\]/.test(to)) return setFileError('File names can’t contain / or \\.')
+        if (to.length > 100) return setFileError('That name is too long.')
+        if (fileTree[ to ]) return setFileError(`There’s already a file called ${to}.`)
+
+        // Rebuild the tree with the new name, keeping the file order
+        const ft = Object.fromEntries(Object.entries(fileTree).map(([ name, value ]) => [ name === from ? to : name, value ]))
+        setFileTree(ft)
+        saveFileTree(ft)
+        setOpenFiles(prev => prev.map(f => f === from ? to : f))
+        if (currentFile === from) setCurrentFile(to)
+        webContainer?.fs.rm(from).catch(() => { })
+        setFileDialog(null)
+    }
+
+    function deleteFile() {
+        const target = fileDialog.file
+        const ft = { ...fileTree }
+        delete ft[ target ]
+        setFileTree(ft)
+        saveFileTree(ft)
+        const remaining = openFiles.filter(f => f !== target)
+        setOpenFiles(remaining)
+        if (currentFile === target) setCurrentFile(remaining[ remaining.length - 1 ] || Object.keys(ft)[ 0 ] || null)
+        webContainer?.fs.rm(target).catch(() => { })
+        setFileDialog(null)
+    }
+
     // Keep the newest message in view
     useEffect(() => {
         if (messageBox.current) {
@@ -572,15 +617,28 @@ const ProjectView = ({ location }) => {
                 <nav className="flex h-full w-56 shrink-0 flex-col border-r border-line bg-paper" aria-label="Files">
                     <p className='px-4 pb-2 pt-4 font-display text-sm font-bold'>Files</p>
                     <div className="flex flex-col gap-0.5 px-2">
-                        {Object.keys(fileTree).map((file) => (
-                            <button
-                                key={file}
-                                onClick={() => openFile(file)}
-                                className={`flex items-center gap-2 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${currentFile === file ? 'bg-ink text-white' : 'text-ink hover:bg-sky'}`}>
-                                <i className="ri-file-code-line opacity-70" aria-hidden="true"></i>
-                                <span className='truncate'>{file}</span>
-                            </button>
-                        ))}
+                        {Object.keys(fileTree).map((file) => {
+                            const active = currentFile === file
+                            return (
+                                <div key={file} className={`group flex items-center rounded-lg transition-colors ${active ? 'bg-ink text-white' : 'text-ink hover:bg-sky'}`}>
+                                    <button
+                                        onClick={() => openFile(file)}
+                                        className='flex min-w-0 flex-grow items-center gap-2 px-3 py-2 text-left text-sm'>
+                                        <i className="ri-file-code-line opacity-70" aria-hidden="true"></i>
+                                        <span className='truncate'>{file}</span>
+                                    </button>
+                                    <KebabMenu
+                                        label={`Options for ${file}`}
+                                        align="left"
+                                        buttonClassName={`mr-1 flex h-7 w-7 items-center justify-center rounded-md transition-opacity focus:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 ${active ? 'text-white/70 hover:bg-white/10 hover:text-white opacity-100' : 'text-mist opacity-0 hover:bg-sky-deep hover:text-ink'}`}
+                                        items={[
+                                            { label: 'Rename', icon: 'ri-edit-line', onClick: () => openFileDialog('rename', file) },
+                                            { label: 'Delete file', icon: 'ri-delete-bin-line', danger: true, onClick: () => openFileDialog('delete', file) },
+                                        ]}
+                                    />
+                                </div>
+                            )
+                        })}
                     </div>
                     {!hasFiles && (
                         <p className='px-4 text-sm leading-relaxed text-mist'>
@@ -678,6 +736,40 @@ const ProjectView = ({ location }) => {
                     </div>
                 )}
             </section>
+
+            {/* ---------- Rename / delete file ---------- */}
+            {fileDialog && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs" onClick={() => setFileDialog(null)}>
+                    <div role="dialog" aria-modal="true" aria-labelledby="file-dialog-title"
+                        className="w-full max-w-md rounded-3xl bg-paper p-7" onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => { if (e.key === 'Escape') setFileDialog(null) }}>
+                        {fileDialog.type === 'rename' ? (
+                            <form onSubmit={renameFile}>
+                                <h2 id="file-dialog-title" className="text-2xl font-bold">Rename file</h2>
+                                <label className="label mt-5" htmlFor="file-name">File name</label>
+                                <input id="file-name" autoFocus value={newFileName} spellCheck={false}
+                                    onChange={(e) => setNewFileName(e.target.value)}
+                                    onFocus={(e) => { const dot = e.target.value.lastIndexOf('.'); e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length) }}
+                                    className="field font-mono" />
+                                {fileError && <p role="alert" className="mt-2 text-sm text-red-700">{fileError}</p>}
+                                <div className="mt-6 flex justify-end gap-2">
+                                    <button type="button" className="btn-ghost" onClick={() => setFileDialog(null)}>Cancel</button>
+                                    <button type="submit" disabled={!newFileName.trim()} className="btn-ink">Rename</button>
+                                </div>
+                            </form>
+                        ) : (
+                            <div>
+                                <h2 id="file-dialog-title" className="text-2xl font-bold">Delete {fileDialog.file}?</h2>
+                                <p className="mt-2 text-mist">The file is removed from this project for everyone. This can’t be undone.</p>
+                                <div className="mt-6 flex justify-end gap-2">
+                                    <button type="button" className="btn-ghost" onClick={() => setFileDialog(null)} autoFocus>Cancel</button>
+                                    <button onClick={deleteFile} className="btn bg-red-600 text-white hover:bg-red-700">Delete file</button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* ---------- Add collaborators ---------- */}
             {isModalOpen && (
