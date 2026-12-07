@@ -42,7 +42,7 @@ export function handleDirectChatSocket(io, socket) {
     const me = socket.user;
     socket.join(userRoom(me._id));
     if (markOnline(me._id)) announcePresence(me._id, true).catch(() => { });
-    console.log(`chats: ${me.email} is online`);
+    console.log(`chats: ${me.name} is online`);
 
     socket.on('dm-typing', async ({ connectionId, isTyping } = {}) => {
         try {
@@ -69,7 +69,7 @@ export function handleDirectChatSocket(io, socket) {
             const payload = { ...toClient(saved), clientId };
             emitToUser(chat.otherId, 'dm-message', payload);
             emitToUser(me._id, 'dm-message', payload); // also updates my other windows
-            console.log(`chats: ${me.email} sent a message`);
+            console.log(`chats: ${me.name} sent a message`);
 
             if (text.includes('@ai')) {
                 const both = [ me._id, chat.otherId ];
@@ -81,7 +81,7 @@ export function handleDirectChatSocket(io, socket) {
                         .sort({ createdAt: -1 }).limit(21).lean();
                     aiText = await answerInChat({
                         request: text.replace('@ai', '').trim(),
-                        requestedBy: me.email,
+                        requestedBy: me.name,
                         history: recent.reverse().slice(0, -1),
                     });
                 } catch (err) {
@@ -95,7 +95,7 @@ export function handleDirectChatSocket(io, socket) {
 
                 const aiSaved = await directMessageModel.create({
                     connection: chat.conn._id,
-                    sender: { _id: 'ai', email: 'AI' },
+                    sender: { _id: 'ai', name: 'AI', email: 'AI' },
                     message: aiText,
                 });
                 chat.conn.lastMessageAt = aiSaved.createdAt;
@@ -115,7 +115,7 @@ export function handleDirectChatSocket(io, socket) {
     socket.on('disconnect', () => {
         if (markOffline(me._id)) {
             announcePresence(me._id, false).catch(() => { });
-            console.log(`chats: ${me.email} went offline`);
+            console.log(`chats: ${me.name} went offline`);
         }
     });
 }

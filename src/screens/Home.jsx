@@ -114,7 +114,7 @@ const Home = () => {
                                         <i className="ri-arrow-right-up-line text-lg text-mist transition-colors group-hover:text-ink" aria-hidden="true"></i>
                                     </div>
                                     <div className="mt-8 flex items-center gap-3">
-                                        <AvatarStack users={(p.users || []).filter(u => u && u.email)} />
+                                        <AvatarStack users={(p.users || []).filter(u => u && typeof u === 'object')} />
                                         <span className="text-sm text-mist">
                                             {p.users.length} {p.users.length === 1 ? 'member' : 'members'}
                                         </span>

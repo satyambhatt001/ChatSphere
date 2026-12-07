@@ -126,7 +126,7 @@ function describeHistory(history = []) {
     if (m.sender?._id === "ai") {
       try { text = JSON.parse(m.message).text || text; } catch { /* keep raw */ }
     }
-    return `${m.sender?._id === "ai" ? "AI" : m.sender?.email}: ${String(text).slice(0, 1500)}`;
+    return `${m.sender?._id === "ai" ? "AI" : (m.sender?.name || m.sender?.email)}: ${String(text).slice(0, 1500)}`;
   }).join("\n");
 }
 

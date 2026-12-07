@@ -1,14 +1,15 @@
 import mongoose from 'mongoose';
-import userModel, { normalizeUserCode } from '../models/user.model.js';
+import userModel, { normalizeUserCode, PUBLIC_FIELDS } from '../models/user.model.js';
 import connectionModel, { pairKeyOf } from '../models/connection.model.js';
 import directMessageModel from '../models/directMessage.model.js';
 import { emitToUser, isOnline } from '../services/realtime.js';
 
 async function currentUser(req) {
-    return userModel.findOne({ email: req.user.email });
+    return userModel.findById(req.user._id);
 }
 
-const publicUser = (u) => u && ({ _id: String(u._id), email: u.email, userCode: u.userCode });
+const publicUser = (u) => u && ({ _id: String(u._id), name: u.name, email: u.email, phone: u.phone, userCode: u.userCode });
+const labelOf = (u) => u?.name || u?.email || u?.phone;
 
 // Shape a connection from one user's point of view
 export async function describeConnection(conn, meId) {
@@ -36,8 +37,8 @@ export const listConnections = async (req, res) => {
     try {
         const me = await currentUser(req);
         const conns = await connectionModel.find({ $or: [ { requester: me._id }, { recipient: me._id } ] })
-            .populate('requester', 'email userCode')
-            .populate('recipient', 'email userCode');
+            .populate('requester', PUBLIC_FIELDS)
+            .populate('recipient', PUBLIC_FIELDS);
 
         const described = await Promise.all(conns.map(c => describeConnection(c, me._id)));
         const byRecent = (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt);
@@ -70,10 +71,10 @@ export const sendRequest = async (req, res) => {
         let conn = await connectionModel.findOne({ pairKey });
 
         if (conn?.status === 'accepted') {
-            return res.status(409).json({ error: `You can already chat with ${other.email}.`, connectionId: String(conn._id) });
+            return res.status(409).json({ error: `You can already chat with ${labelOf(other)}.`, connectionId: String(conn._id) });
         }
         if (conn && String(conn.requester) === String(me._id)) {
-            return res.status(409).json({ error: `You already sent ${other.email} a request. Waiting for them to accept.` });
+            return res.status(409).json({ error: `You already sent ${labelOf(other)} a request. Waiting for them to accept.` });
         }
 
         if (conn) {
@@ -84,7 +85,7 @@ export const sendRequest = async (req, res) => {
             conn = await connectionModel.create({ requester: me._id, recipient: other._id, pairKey });
         }
 
-        await conn.populate([ { path: 'requester', select: 'email userCode' }, { path: 'recipient', select: 'email userCode' } ]);
+        await conn.populate([ { path: 'requester', select: PUBLIC_FIELDS }, { path: 'recipient', select: PUBLIC_FIELDS } ]);
         const forMe = await describeConnection(conn, me._id);
         const forThem = await describeConnection(conn, other._id);
         emitToUser(other._id, 'connection-update', forThem);
@@ -106,8 +107,8 @@ async function loadOwnPending(req, res) {
     }
     const me = await currentUser(req);
     const conn = await connectionModel.findById(id)
-        .populate('requester', 'email userCode')
-        .populate('recipient', 'email userCode');
+        .populate('requester', PUBLIC_FIELDS)
+        .populate('recipient', PUBLIC_FIELDS);
     if (!conn || conn.status !== 'pending') {
         res.status(404).json({ error: 'This request no longer exists.' });
         return null;

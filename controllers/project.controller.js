@@ -1,7 +1,7 @@
 
 import projectModel from '../models/project.model.js';
 import * as projectService from '../services/project.service.js';
-import userModel, { normalizeUserCode } from '../models/user.model.js';
+import userModel, { normalizeUserCode, PUBLIC_FIELDS } from '../models/user.model.js';
 import { validationResult } from 'express-validator';
 import messageModel from '../models/message.model.js';
 import mongoose from 'mongoose';
@@ -18,7 +18,7 @@ export const createProject = async (req, res) => {
     try {
 
         const { name } = req.body;
-        const loggedInUser = await userModel.findOne({ email: req.user.email });
+        const loggedInUser = await userModel.findById(req.user._id);
         const userId = loggedInUser._id;
 
         const newProject = await projectService.createProject({ name, userId });
@@ -37,9 +37,7 @@ export const createProject = async (req, res) => {
 export const getAllProject = async (req, res) => {
     try {
 
-        const loggedInUser = await userModel.findOne({
-            email: req.user.email
-        })
+        const loggedInUser = await userModel.findById(req.user._id)
 
         const allUserProjects = await projectService.getAllProjectByUserId({
             userId: loggedInUser._id
@@ -66,9 +64,7 @@ export const addUserToProject = async (req, res) => {
 
         const { projectId, users } = req.body
 
-        const loggedInUser = await userModel.findOne({
-            email: req.user.email
-        })
+        const loggedInUser = await userModel.findById(req.user._id)
 
 
         const project = await projectService.addUsersToProject({
@@ -142,7 +138,7 @@ export const getProjectMessages = async (req, res) => {
             return res.status(400).json({ error: 'Invalid projectId' });
         }
 
-        const loggedInUser = await userModel.findOne({ email: req.user.email });
+        const loggedInUser = await userModel.findById(req.user._id);
         const project = await projectModel.findOne({ _id: projectId, users: loggedInUser._id });
         if (!project) {
             return res.status(403).json({ error: 'You are not a member of this project' });
@@ -174,21 +170,21 @@ export const addUserByCode = async (req, res) => {
             return res.status(400).json({ error: 'Invalid projectId' });
         }
 
-        const me = await userModel.findOne({ email: req.user.email });
+        const me = await userModel.findById(req.user._id);
         const project = await projectModel.findOne({ _id: projectId, users: me._id });
         if (!project) return res.status(403).json({ error: 'You are not a member of this project' });
 
         const other = await userModel.findOne({ userCode: code });
         if (!other) return res.status(404).json({ error: `No one has the ID ${code}. Check it and try again.` });
         if (project.users.some(id => String(id) === String(other._id))) {
-            return res.status(409).json({ error: `${other.email} is already in this project.` });
+            return res.status(409).json({ error: `${other.name || other.email || other.phone} is already in this project.` });
         }
 
         project.users.push(other._id);
         await project.save();
-        await project.populate('users', 'email userCode');
+        await project.populate('users', PUBLIC_FIELDS);
 
-        return res.status(200).json({ project, added: { _id: other._id, email: other.email } });
+        return res.status(200).json({ project, added: other.toPublic() });
     } catch (err) {
         console.log(err);
         res.status(400).json({ error: err.message });

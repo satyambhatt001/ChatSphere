@@ -10,7 +10,7 @@ import Editor from '@monaco-editor/react'
 import { languageFor } from '../config/monaco'
 import TerminalPanel, { appendOutput } from '../components/TerminalPanel'
 
-const nameOf = (email = '') => email.split('@')[ 0 ]
+import { labelOf, firstNameOf } from '../utils/people'
 
 
 
@@ -77,7 +77,7 @@ const ProjectView = ({ location }) => {
     const [ runProcess, setRunProcess ] = useState(null)
 
     const [ onlineIds, setOnlineIds ] = useState(new Set())
-    const [ typingUsers, setTypingUsers ] = useState({}) // userId -> email
+    const [ typingUsers, setTypingUsers ] = useState({}) // userId -> display name
     const [ aiThinking, setAiThinking ] = useState(false)
     const [ terminalLines, setTerminalLines ] = useState([])
     const [ isTerminalOpen, setIsTerminalOpen ] = useState(false)
@@ -203,7 +203,7 @@ const ProjectView = ({ location }) => {
 
         sendMessage('project-message', { message: text })
         // Show our own message immediately (the server sends it to everyone else)
-        setMessages(prevMessages => [ ...prevMessages, { sender: { _id: user._id, email: user.email }, message: text } ])
+        setMessages(prevMessages => [ ...prevMessages, { sender: { _id: user._id, name: user.name, email: user.email }, message: text } ])
         setMessage("")
     }
 
@@ -296,7 +296,7 @@ const ProjectView = ({ location }) => {
             clearTimeout(typingTimeouts[ who._id ])
             setTypingUsers(prev => {
                 const next = { ...prev }
-                if (isTyping) next[ who._id ] = who.email
+                if (isTyping) next[ who._id ] = firstNameOf(who)
                 else delete next[ who._id ]
                 return next
             })
@@ -422,7 +422,7 @@ const ProjectView = ({ location }) => {
 
     const typingNames = Object.entries(typingUsers)
         .filter(([ id ]) => String(id) !== String(user?._id))
-        .map(([ , email ]) => nameOf(email))
+        .map(([ , name ]) => name)
     const typingText = typingNames.length === 0 ? ''
         : typingNames.length === 1 ? `${typingNames[ 0 ]} is typing…`
             : typingNames.length === 2 ? `${typingNames[ 0 ]} and ${typingNames[ 1 ]} are typing…`
@@ -449,7 +449,7 @@ const ProjectView = ({ location }) => {
                         </button>
                     </div>
                     <button onClick={() => setIsSidePanelOpen(true)} aria-label="Show collaborators" className='hidden sm:block'>
-                        <AvatarStack users={(project.users || []).filter(u => u && u.email)} max={3} onlineIds={onlineIds} />
+                        <AvatarStack users={(project.users || []).filter(u => u && typeof u === 'object')} max={3} onlineIds={onlineIds} />
                     </button>
                     <button onClick={() => setIsModalOpen(true)} className='btn bg-saffron px-3 py-2 text-ink hover:bg-white' aria-label="Add collaborators">
                         <i className="ri-user-add-line" aria-hidden="true"></i>
@@ -470,11 +470,11 @@ const ProjectView = ({ location }) => {
                         const ai = isAi(msg)
                         return (
                             <div key={msg._id || index} className={`flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
-                                {!mine && <Avatar email={msg.sender?.email} isAi={ai} size="xs" />}
+                                {!mine && <Avatar name={labelOf(msg.sender)} isAi={ai} size="xs" />}
                                 <div className={`flex min-w-0 flex-col ${mine ? 'items-end' : 'items-start'} ${ai ? 'max-w-[92%]' : 'max-w-[78%]'}`}>
                                     {!mine && (
                                         <span className='mb-1 px-1 text-xs font-medium text-mist'>
-                                            {ai ? 'AI assistant' : msg.sender?.email}
+                                            {ai ? 'AI assistant' : labelOf(msg.sender)}
                                         </span>
                                     )}
                                     {ai ? (
@@ -535,9 +535,9 @@ const ProjectView = ({ location }) => {
                     <ul className="flex flex-col p-2">
                         {project.users && project.users.map(member => (
                             <li key={member._id || member} className="flex items-center gap-3 rounded-xl p-3">
-                                <Avatar email={member.email} size="md" online={onlineIds.has(String(member._id))} />
+                                <Avatar name={labelOf(member)} size="md" online={onlineIds.has(String(member._id))} />
                                 <div className='min-w-0'>
-                                    <p className='truncate font-medium'>{member.email}</p>
+                                    <p className='truncate font-medium'>{labelOf(member)}</p>
                                     <p className='text-xs text-mist'>
                                         {String(member._id) === String(user?._id) ? 'You' : onlineIds.has(String(member._id)) ? 'Online now' : 'Offline'}
                                     </p>
@@ -707,9 +707,9 @@ const ProjectView = ({ location }) => {
                                             onClick={() => handleUserClick(u._id)}
                                             aria-pressed={selected}
                                             className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left transition-colors ${selected ? 'bg-ink text-white' : 'hover:bg-sky'}`}>
-                                            <Avatar email={u.email} size="md" />
+                                            <Avatar name={labelOf(u)} size="md" />
                                             <span className='min-w-0 flex-grow'>
-                                                <span className='block truncate font-medium'>{u.email}</span>
+                                                <span className='block truncate font-medium'>{labelOf(u)}</span>
                                                 <span className={`block font-mono text-xs ${selected ? 'text-white/60' : 'text-mist'}`}>{u.userCode}</span>
                                             </span>
                                             <i className={`text-xl ${selected ? 'ri-checkbox-circle-fill text-saffron' : 'ri-checkbox-blank-circle-line text-line'}`} aria-hidden="true"></i>

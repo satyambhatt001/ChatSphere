@@ -10,7 +10,8 @@ const directMessageSchema = new mongoose.Schema({
     // Plain values so AI replies (sender _id "ai") fit too
     sender: {
         _id: { type: String, required: true },
-        email: { type: String, required: true },
+        name: { type: String },
+        email: { type: String },
     },
     message: { type: String, required: true },
 }, { timestamps: true });

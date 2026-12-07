@@ -7,6 +7,7 @@ import cors from "cors";
 import projectRoutes from "./routes/project.routes.js";
 import aiRoutes from "./routes/ai.routes.js"
 import connectionRoutes from "./routes/connection.routes.js";
+import authRoutes from "./routes/auth.routes.js";
 connect();
 
 const app = express();
@@ -21,6 +22,7 @@ app.use("/users", userRoutes);
 app.use("/projects", projectRoutes);
 app.use("/ai",aiRoutes);
 app.use("/connections", connectionRoutes);
+app.use("/auth", authRoutes);
 
 app.get("/", (req, res) => {
   res.send("Going good!!");

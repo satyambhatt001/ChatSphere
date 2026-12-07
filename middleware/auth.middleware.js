@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import redisClient from '../services/redis.service.js';
+import userModel from '../models/user.model.js';
 
 
 export const authUser = async (req,res,next) =>{
@@ -18,6 +19,12 @@ export const authUser = async (req,res,next) =>{
 
 
         const decoded= jwt.verify(token,process.env.JWT_SECRET);
+        if (!decoded._id && decoded.email) {
+            // Older tokens only carried the email
+            const u = await userModel.findOne({ email: decoded.email }).select('_id');
+            if (!u) return res.status(401).send({ error: 'Unauthorized user' });
+            decoded._id = String(u._id);
+        }
         req.user=decoded;
         next();
 

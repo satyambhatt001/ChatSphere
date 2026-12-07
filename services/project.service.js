@@ -38,7 +38,7 @@ export const getAllProjectByUserId = async ({ userId }) => {
 
     const allUserProjects = await projectModel.find({
         users: userId
-    }).populate('users', 'email')
+    }).populate('users', 'name email phone userCode')
 
     return allUserProjects
 }
@@ -110,7 +110,7 @@ export const getProjectById = async ({ projectId }) => {
 
     const project = await projectModel.findOne({
         _id: projectId
-    }).populate('users')
+    }).populate('users', 'name email phone userCode')
 
     return project;
 }

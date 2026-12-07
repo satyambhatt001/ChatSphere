@@ -44,10 +44,12 @@ io.use(async (socket, next) => {
         if (!token) return reject(next, 'Authentication error');
 
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        const dbUser = decoded && await userModel.findOne({ email: decoded.email });
+        const dbUser = decoded && (decoded._id
+            ? await userModel.findById(decoded._id)
+            : await userModel.findOne({ email: decoded.email }));
         if (!dbUser) return reject(next, 'Authentication error');
 
-        socket.user = { _id: dbUser._id.toString(), email: dbUser.email };
+        socket.user = { _id: dbUser._id.toString(), name: dbUser.name || dbUser.email || dbUser.phone, email: dbUser.email };
 
         const projectId = socket.handshake.query.projectId;
         if (!projectId) {
@@ -77,7 +79,7 @@ io.on('connection', socket => {
     socket.roomId = socket.project._id.toString()
 
 
-    console.log(`chat: ${socket.user.email} joined project "${socket.project.name}"`);
+    console.log(`chat: ${socket.user.name} joined project "${socket.project.name}"`);
 
 
 
@@ -113,7 +115,7 @@ io.on('connection', socket => {
 
             socket.broadcast.to(socket.roomId).emit('project-message', outgoing);
             const listeners = (io.sockets.adapter.rooms.get(socket.roomId)?.size || 1) - 1;
-            console.log(`chat: ${socket.user.email} -> "${socket.project.name}" (delivered live to ${listeners} other window(s))`);
+            console.log(`chat: ${socket.user.name} -> "${socket.project.name}" (delivered live to ${listeners} other window(s))`);
 
             if (message.includes('@ai')) {
                 const request = message.replace('@ai', '').trim();
@@ -131,7 +133,7 @@ io.on('connection', socket => {
 
                     aiText = await generateResult({
                         request,
-                        requestedBy: socket.user.email,
+                        requestedBy: socket.user.name,
                         fileTree: currentTree,
                         history: recent.reverse().slice(0, -1), // exclude the message just sent
                     });
@@ -158,7 +160,7 @@ io.on('connection', socket => {
 
                 const aiSaved = await messageModel.create({
                     project: socket.project._id,
-                    sender: { _id: 'ai', email: 'AI' },
+                    sender: { _id: 'ai', name: 'AI', email: 'AI' },
                     message: aiText,
                 });
 
@@ -179,7 +181,7 @@ io.on('connection', socket => {
     })
 
     socket.on('disconnect', () => {
-        console.log(`chat: ${socket.user?.email} left project "${socket.project?.name}"`);
+        console.log(`chat: ${socket.user?.name} left project "${socket.project?.name}"`);
         socket.broadcast.to(socket.roomId).emit('typing', { user: socket.user, isTyping: false });
         socket.leave(socket.roomId)
         broadcastPresence(io, socket.roomId).catch(() => {});

@@ -72,7 +72,7 @@ const AppHeader = ({ badge = 0 }) => {
                             <span className="sr-only" aria-live="polite">{copied ? 'Copied' : ''}</span>
                         </button>
                     )}
-                    <Avatar email={user?.email} size="sm" />
+                    <Avatar name={user?.name || user?.email || user?.phone} size="sm" />
                     <button onClick={logout} className="btn-ghost px-3" aria-label="Log out" title="Log out">
                         <i className="ri-logout-box-r-line" aria-hidden="true"></i>
                         <span className="hidden md:inline">Log out</span>

@@ -5,8 +5,11 @@ function connect(){
     mongoose.connect(process.env.MONGODB_URI)
     .then(()=>{
         console.log("connected to MongoDB");
-        userModel.backfillUserCodes()
-            .then(n => { if (n) console.log(`Gave ChatSphere IDs to ${n} existing account(s)`) })
+        // Email became optional (phone-only accounts): rebuild indexes to match the schema
+        userModel.syncIndexes()
+            .catch(err => console.log('Index update failed:', err.message))
+            .then(() => userModel.backfillUserCodes())
+            .then(n => { if (n) console.log(`Updated ${n} existing account(s) with an ID and name`) })
             .catch(err => console.log('ID backfill failed:', err.message));
         
     })

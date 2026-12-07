@@ -16,9 +16,9 @@ function toneFor(key = '') {
     return TONES[ Math.abs(hash) % TONES.length ]
 }
 
-export function initialsOf(email = '') {
-    const name = email.split('@')[ 0 ] || '?'
-    const parts = name.split(/[._\-+]/).filter(Boolean)
+export function initialsOf(label = '') {
+    const name = (label.includes('@') ? label.split('@')[ 0 ] : label) || '?'
+    const parts = name.split(/[\s._\-+]/).filter(Boolean)
     const letters = parts.length > 1 ? parts[ 0 ][ 0 ] + parts[ 1 ][ 0 ] : name.slice(0, 2)
     return letters.toUpperCase()
 }
@@ -29,13 +29,14 @@ const SIZES = {
     md: 'h-10 w-10 text-sm',
 }
 
-const Avatar = ({ email, isAi = false, size = 'sm', online = false, className = '' }) => {
-    const tone = isAi ? 'bg-saffron text-ink' : toneFor(email)
+const Avatar = ({ name, email, isAi = false, size = 'sm', online = false, className = '' }) => {
+    const label = name || email || ''
+    const tone = isAi ? 'bg-saffron text-ink' : toneFor(label)
     return (
         <span
-            title={isAi ? 'AI assistant' : online ? `${email} (online)` : email}
+            title={isAi ? 'AI assistant' : online ? `${label} (online)` : label}
             className={`relative inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold ${SIZES[ size ]} ${tone} ${className}`}>
-            {isAi ? <i className="ri-sparkling-2-fill" aria-hidden="true"></i> : initialsOf(email)}
+            {isAi ? <i className="ri-sparkling-2-fill" aria-hidden="true"></i> : initialsOf(label)}
             {online && (
                 <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-paper">
                     <span className="sr-only">online</span>
@@ -51,7 +52,7 @@ export const AvatarStack = ({ users = [], max = 4, size = 'xs', onlineIds }) => 
     return (
         <div className="flex -space-x-1.5">
             {shown.map(u => (
-                <Avatar key={u._id || u.email || u} email={u.email || String(u)} size={size} online={onlineIds?.has(String(u._id))} className="ring-2 ring-paper" />
+                <Avatar key={u._id || u.email || u} name={u.name || u.email || u.phone || String(u)} size={size} online={onlineIds?.has(String(u._id))} className="ring-2 ring-paper" />
             ))}
             {extra > 0 && (
                 <span className={`inline-flex items-center justify-center rounded-full bg-sky-deep font-semibold text-ink ring-2 ring-paper ${SIZES[ size ]}`}>

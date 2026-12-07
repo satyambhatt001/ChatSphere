@@ -7,7 +7,7 @@ import AppHeader, { useCopy } from '../components/AppHeader'
 import Avatar from '../components/Avatar'
 import { apiErrorMessage } from '../utils/apiError'
 
-const nameOf = (email = '') => email.split('@')[ 0 ]
+import { labelOf, firstNameOf } from '../utils/people'
 
 function timeLabel(date) {
     if (!date) return ''
@@ -150,10 +150,10 @@ const Chats = () => {
                 applyConnection(conn)
                 setCode('')
                 if (conn.status === 'accepted') {
-                    setRequestState({ type: 'ok', text: `You and ${conn.other.email} can chat now.` })
+                    setRequestState({ type: 'ok', text: `You and ${labelOf(conn.other)} can chat now.` })
                     setActiveId(conn._id)
                 } else {
-                    setRequestState({ type: 'ok', text: `Request sent to ${conn.other.email}. You can chat once they accept.` })
+                    setRequestState({ type: 'ok', text: `Request sent to ${labelOf(conn.other)}. You can chat once they accept.` })
                 }
             })
             .catch(err => {
@@ -207,7 +207,7 @@ const Chats = () => {
         if (!text || !activeId) return
         stopTyping()
         const clientId = `c${Date.now()}${Math.random().toString(36).slice(2, 6)}`
-        setMessages(prev => [ ...prev, { clientId, connection: activeId, sender: { _id: user._id, email: user.email }, message: text, createdAt: new Date().toISOString(), pending: true } ])
+        setMessages(prev => [ ...prev, { clientId, connection: activeId, sender: { _id: user._id, name: user.name, email: user.email }, message: text, createdAt: new Date().toISOString(), pending: true } ])
         getUserSocket()?.emit('dm-message', { connectionId: activeId, message: text, clientId })
         setDraft('')
     }
@@ -265,9 +265,9 @@ const Chats = () => {
                                     {incoming.map(conn => (
                                         <li key={conn._id} className="rounded-2xl bg-saffron-soft p-3">
                                             <div className="flex items-center gap-3">
-                                                <Avatar email={conn.other.email} size="md" />
+                                                <Avatar name={labelOf(conn.other)} size="md" />
                                                 <div className="min-w-0">
-                                                    <p className="truncate font-medium">{conn.other.email}</p>
+                                                    <p className="truncate font-medium">{labelOf(conn.other)}</p>
                                                     <p className="font-mono text-xs text-mist">{conn.other.userCode}</p>
                                                 </div>
                                             </div>
@@ -301,10 +301,10 @@ const Chats = () => {
                                                 <button
                                                     onClick={() => setActiveId(conn._id)}
                                                     className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left transition-colors ${isActive ? 'bg-ink text-white' : 'hover:bg-sky'}`}>
-                                                    <Avatar email={conn.other.email} size="md" online={conn.online} />
+                                                    <Avatar name={labelOf(conn.other)} size="md" online={conn.online} />
                                                     <div className="min-w-0 flex-grow">
                                                         <div className="flex items-baseline justify-between gap-2">
-                                                            <p className="truncate font-semibold">{nameOf(conn.other.email)}</p>
+                                                            <p className="truncate font-semibold">{labelOf(conn.other)}</p>
                                                             <span className={`shrink-0 text-xs ${isActive ? 'text-white/60' : 'text-mist'}`}>{timeLabel(conn.lastMessage?.createdAt)}</span>
                                                         </div>
                                                         <div className="flex items-center justify-between gap-2">
@@ -330,8 +330,8 @@ const Chats = () => {
                                 <ul className="flex flex-col gap-0.5">
                                     {outgoing.map(conn => (
                                         <li key={conn._id} className="flex items-center gap-3 rounded-2xl p-3">
-                                            <Avatar email={conn.other.email} size="sm" />
-                                            <p className="min-w-0 flex-grow truncate text-sm">{conn.other.email}</p>
+                                            <Avatar name={labelOf(conn.other)} size="sm" />
+                                            <p className="min-w-0 flex-grow truncate text-sm">{labelOf(conn.other)}</p>
                                             <button onClick={() => removeRequest(conn)} className="text-xs font-medium text-mist hover:text-ink">Cancel</button>
                                         </li>
                                     ))}
@@ -356,11 +356,11 @@ const Chats = () => {
                                 <button onClick={() => setActiveId(null)} className="rounded-lg p-1.5 text-mist hover:bg-sky hover:text-ink md:hidden" aria-label="Back to chats">
                                     <i className="ri-arrow-left-line text-lg" aria-hidden="true"></i>
                                 </button>
-                                <Avatar email={activeChat.other.email} size="md" online={activeChat.online} />
+                                <Avatar name={labelOf(activeChat.other)} size="md" online={activeChat.online} />
                                 <div className="min-w-0">
-                                    <h1 className="truncate text-lg font-bold leading-tight">{activeChat.other.email}</h1>
+                                    <h1 className="truncate text-lg font-bold leading-tight">{labelOf(activeChat.other)}</h1>
                                     <p className="text-xs text-mist">
-                                        {typing[ activeId ] ? `${nameOf(activeChat.other.email)} is typing…` : activeChat.online ? 'Online now' : 'Offline'}
+                                        {typing[ activeId ] ? `${firstNameOf(activeChat.other)} is typing…` : activeChat.online ? 'Online now' : 'Offline'}
                                         <span className="ml-2 font-mono">{activeChat.other.userCode}</span>
                                     </p>
                                 </div>
@@ -369,7 +369,7 @@ const Chats = () => {
                             <div ref={messageBox} className="message-box flex min-h-0 flex-grow flex-col gap-3 overflow-y-auto px-4 py-5 sm:px-8">
                                 {messages.length === 0 && (
                                     <div className="m-auto max-w-xs text-center">
-                                        <p className="font-display text-xl font-bold">Say hello to {nameOf(activeChat.other.email)}</p>
+                                        <p className="font-display text-xl font-bold">Say hello to {firstNameOf(activeChat.other)}</p>
                                         <p className="mt-1 text-sm text-mist">Only the two of you can see this chat. Start a message with @ai to ask the assistant something.</p>
                                     </div>
                                 )}
@@ -415,8 +415,8 @@ const Chats = () => {
                                         value={draft}
                                         onChange={(e) => { setDraft(e.target.value); if (e.target.value) notifyTyping(); else stopTyping() }}
                                         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send() } }}
-                                        aria-label={`Message ${activeChat.other.email}`}
-                                        placeholder={`Message ${nameOf(activeChat.other.email)}, or start with @ai`}
+                                        aria-label={`Message ${labelOf(activeChat.other)}`}
+                                        placeholder={`Message ${firstNameOf(activeChat.other)}, or start with @ai`}
                                         className="min-w-0 flex-grow bg-transparent px-2 py-3 text-[15px] outline-none placeholder:text-mist"
                                     />
                                     <button

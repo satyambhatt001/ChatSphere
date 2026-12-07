@@ -187,72 +187,24 @@ On macOS you can also double-click `start-chatsphere.command`, which checks Mong
 
 ---
 
-## API Endpoints
+## Accounts and sign-in
 
-### Authentication
+* Sign up and log in with **either an email address or a phone number** (like WhatsApp / Facebook).
+* Every sign-up, log-in and password reset is confirmed with a **6-digit one-time code** sent by email or SMS.
+* Codes expire after 10 minutes, allow 5 wrong tries, can be resent every 30 seconds, and are stored only as hashes.
+* Email is sent over SMTP (e.g. Gmail with an app password); SMS uses Twilio Verify. Until those are set in `.env`, codes are printed in the server terminal.
+* Every account gets a public ChatSphere ID (e.g. `CS-7K4Q9P`) that others enter to send a chat request.
 
-#### Register User
+### Auth API
 
-```http
-POST /api/auth/register
-```
-
-Request Body:
-
-```json
-{
-  "name": "John Doe",
-  "email": "john@example.com",
-  "password": "password123"
-}
-```
-
-#### Login User
-
-```http
-POST /api/auth/login
-```
-
-Request Body:
-
-```json
-{
-  "email": "john@example.com",
-  "password": "password123"
-}
-```
-
----
-
-### User Management
-
-#### Get User Profile
-
-```http
-GET /api/users/profile
-```
-
-#### Update User Profile
-
-```http
-PUT /api/users/profile
-```
-
----
-
-### Messaging
-
-#### Send Message
-
-```http
-POST /api/messages/send
-```
-
-#### Retrieve Conversation
-
-```http
-GET /api/messages/:conversationId
-```
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/auth/register` | `{ name, channel: "email"\|"phone", identifier, password }` → sends a code |
+| POST | `/auth/login` | `{ channel, identifier, password }` → sends a code |
+| POST | `/auth/verify` | `{ challengeId, code }` → `{ user, token }` |
+| POST | `/auth/resend` | `{ challengeId }` |
+| POST | `/auth/forgot` | `{ channel, identifier }` → sends a reset code |
+| POST | `/auth/reset` | `{ challengeId, code, password }` → `{ user, token }` |
 
 ---
 
