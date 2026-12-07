@@ -43,8 +43,10 @@ export const listConnections = async (req, res) => {
         const described = await Promise.all(conns.map(c => describeConnection(c, me._id)));
         const byRecent = (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt);
 
+        const withBlocked = await userModel.findById(me._id).populate('blockedUsers', PUBLIC_FIELDS);
         res.json({
             me: publicUser(me),
+            blocked: (withBlocked.blockedUsers || []).map(publicUser),
             chats: described.filter(c => c.status === 'accepted').sort(byRecent),
             incoming: described.filter(c => c.status === 'pending' && c.direction === 'incoming').sort(byRecent),
             outgoing: described.filter(c => c.status === 'pending' && c.direction === 'outgoing').sort(byRecent),
@@ -66,6 +68,13 @@ export const sendRequest = async (req, res) => {
         const other = await userModel.findOne({ userCode: code });
         if (!other) return res.status(404).json({ error: `No one has the ID ${code}. Check it and try again.` });
         if (String(other._id) === String(me._id)) return res.status(400).json({ error: 'That’s your own ID. Share it with someone so they can add you.' });
+        if ((me.blockedUsers || []).some(id => String(id) === String(other._id))) {
+            return res.status(403).json({ error: `You’ve blocked ${labelOf(other)}. Unblock them first (Chats → Blocked).` });
+        }
+        if ((other.blockedUsers || []).some(id => String(id) === String(me._id))) {
+            // Don't reveal that they blocked you
+            return res.status(403).json({ error: 'You can’t send a request to this person.' });
+        }
 
         const pairKey = pairKeyOf(me._id, other._id);
         let conn = await connectionModel.findOne({ pairKey });
@@ -116,6 +125,61 @@ async function loadOwnPending(req, res) {
     return { me, conn };
 }
 
+// Delete a chat (or request) for both people, with its messages
+async function deleteConnection(conn) {
+    await directMessageModel.deleteMany({ connection: conn._id });
+    await conn.deleteOne();
+    for (const uid of [ conn.requester._id || conn.requester, conn.recipient._id || conn.recipient ]) {
+        emitToUser(String(uid), 'connection-removed', { _id: String(conn._id) });
+    }
+}
+
+export const deleteChat = async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid chat id' });
+        const me = await currentUser(req);
+        const conn = await connectionModel.findOne({ _id: id, $or: [ { requester: me._id }, { recipient: me._id } ] });
+        if (!conn) return res.status(404).json({ error: 'This chat no longer exists.' });
+        await deleteConnection(conn);
+        res.json({ removed: String(conn._id) });
+    } catch (err) {
+        console.log(err);
+        res.status(400).json({ error: err.message });
+    }
+};
+
+export const blockUser = async (req, res) => {
+    try {
+        const { userId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(userId)) return res.status(400).json({ error: 'Invalid user id' });
+        const me = await currentUser(req);
+        if (String(userId) === String(me._id)) return res.status(400).json({ error: 'You can’t block yourself.' });
+        const other = await userModel.findById(userId);
+        if (!other) return res.status(404).json({ error: 'User not found.' });
+
+        await userModel.updateOne({ _id: me._id }, { $addToSet: { blockedUsers: other._id } });
+        const conn = await connectionModel.findOne({ pairKey: pairKeyOf(me._id, other._id) });
+        if (conn) await deleteConnection(conn);
+        res.json({ blocked: publicUser(other) });
+    } catch (err) {
+        console.log(err);
+        res.status(400).json({ error: err.message });
+    }
+};
+
+export const unblockUser = async (req, res) => {
+    try {
+        const { userId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(userId)) return res.status(400).json({ error: 'Invalid user id' });
+        await userModel.updateOne({ _id: req.user._id }, { $pull: { blockedUsers: userId } });
+        res.json({ unblocked: String(userId) });
+    } catch (err) {
+        console.log(err);
+        res.status(400).json({ error: err.message });
+    }
+};
+
 export const acceptRequest = async (req, res) => {
     try {
         const found = await loadOwnPending(req, res);
@@ -123,6 +187,10 @@ export const acceptRequest = async (req, res) => {
         const { me, conn } = found;
         if (String(conn.recipient._id) !== String(me._id)) {
             return res.status(403).json({ error: 'Only the person who received the request can accept it.' });
+        }
+        if (await userModel.isBlockedBetween(conn.requester._id, conn.recipient._id)) {
+            await deleteConnection(conn);
+            return res.status(403).json({ error: 'This request is no longer available.' });
         }
         conn.status = 'accepted';
         await conn.save();

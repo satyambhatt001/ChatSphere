@@ -192,6 +192,9 @@ export const addUserByCode = async (req, res) => {
         if ((project.blocked || []).some(id => String(id) === String(other._id))) {
             return res.status(403).json({ error: `${other.name || other.email} is blocked from this project. Unblock them in the People panel first.` });
         }
+        if (await userModel.isBlockedBetween(me._id, other._id)) {
+            return res.status(403).json({ error: 'You can’t add this person.' });
+        }
         if (project.users.some(id => String(id) === String(other._id))) {
             return res.status(409).json({ error: `${other.name || other.email} is already in this project.` });
         }

@@ -7,6 +7,7 @@ import AppHeader, { useCopy } from '../components/AppHeader'
 import Avatar from '../components/Avatar'
 import { apiErrorMessage } from '../utils/apiError'
 import { downloadMessages, safeFileName } from '../utils/csv'
+import KebabMenu from '../components/KebabMenu'
 
 import { labelOf, firstNameOf } from '../utils/people'
 
@@ -29,6 +30,11 @@ const Chats = () => {
     const [ chats, setChats ] = useState([])
     const [ incoming, setIncoming ] = useState([])
     const [ outgoing, setOutgoing ] = useState([])
+    const [ blocked, setBlocked ] = useState([])
+    const [ chatDialog, setChatDialog ] = useState(null) // { type: 'delete' | 'block', conn }
+    const [ dialogError, setDialogError ] = useState('')
+    const [ isDialogBusy, setIsDialogBusy ] = useState(false)
+    const [ notice, setNotice ] = useState('')
     const [ isLoading, setIsLoading ] = useState(true)
 
     const [ code, setCode ] = useState('')
@@ -68,6 +74,7 @@ const Chats = () => {
             setChats(res.data.chats)
             setIncoming(res.data.incoming)
             setOutgoing(res.data.outgoing)
+            setBlocked(res.data.blocked || [])
         }).catch(err => console.log(err))
             .finally(() => setIsLoading(false))
     }
@@ -83,6 +90,11 @@ const Chats = () => {
         socket.on('connection-removed', ({ _id }) => {
             setIncoming(prev => prev.filter(c => c._id !== _id))
             setOutgoing(prev => prev.filter(c => c._id !== _id))
+            setChats(prev => prev.filter(c => c._id !== _id))
+            if (activeRef.current === _id) {
+                setActiveId(null)
+                setNotice('This chat was deleted.')
+            }
         })
         socket.on('contact-presence', ({ userId, online }) => {
             setChats(prev => prev.map(c => c.other?._id === userId ? { ...c, online } : c))
@@ -182,6 +194,48 @@ const Chats = () => {
             })
             .catch(err => setRequestState({ type: 'error', text: apiErrorMessage(err) }))
     }
+
+    function openChatDialog(type, conn) {
+        setDialogError('')
+        setChatDialog({ type, conn })
+    }
+
+    async function confirmChatDialog() {
+        const { type, conn } = chatDialog
+        setDialogError('')
+        setIsDialogBusy(true)
+        try {
+            if (type === 'block') {
+                await axios.post(`/connections/block/${conn.other._id}`)
+                setBlocked(prev => prev.some(b => b._id === conn.other._id) ? prev : [ ...prev, conn.other ])
+                setNotice(`You blocked ${labelOf(conn.other)}. They can’t send you requests or add you to projects.`)
+            } else {
+                await axios.delete(`/connections/${conn._id}/chat`)
+                setNotice(`Chat with ${labelOf(conn.other)} deleted.`)
+            }
+            setChats(prev => prev.filter(c => c._id !== conn._id))
+            if (activeId === conn._id) setActiveId(null)
+            setChatDialog(null)
+        } catch (err) {
+            setDialogError(apiErrorMessage(err))
+        } finally {
+            setIsDialogBusy(false)
+        }
+    }
+
+    function unblock(person) {
+        axios.delete(`/connections/block/${person._id}`)
+            .then(() => {
+                setBlocked(prev => prev.filter(b => b._id !== person._id))
+                setNotice(`You unblocked ${labelOf(person)}. You can send each other requests again.`)
+            })
+            .catch(err => setRequestState({ type: 'error', text: apiErrorMessage(err) }))
+    }
+
+    const chatMenuItems = (conn) => [
+        { label: 'Delete chat', icon: 'ri-delete-bin-line', onClick: () => openChatDialog('delete', conn) },
+        { label: `Block ${firstNameOf(conn.other)}`, icon: 'ri-forbid-line', danger: true, onClick: () => openChatDialog('block', conn) },
+    ]
 
     function stopTyping() {
         const t = typingState.current
@@ -298,10 +352,17 @@ const Chats = () => {
                                             ? `${conn.lastMessage.sender?._id === user?._id ? 'You: ' : conn.lastMessage.sender?._id === 'ai' ? 'AI: ' : ''}${conn.lastMessage.message}`
                                             : 'Say hello'
                                         return (
-                                            <li key={conn._id}>
+                                            <li key={conn._id} className="group relative">
+                                                <div className="absolute right-2 top-2 z-10">
+                                                    <KebabMenu
+                                                        label={`Options for chat with ${labelOf(conn.other)}`}
+                                                        items={chatMenuItems(conn)}
+                                                        buttonClassName={`flex h-7 w-7 items-center justify-center rounded-md transition-opacity focus:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 ${isActive ? 'text-white/70 opacity-100 hover:bg-white/10 hover:text-white' : 'text-mist opacity-0 hover:bg-sky-deep hover:text-ink'}`}
+                                                    />
+                                                </div>
                                                 <button
                                                     onClick={() => setActiveId(conn._id)}
-                                                    className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left transition-colors ${isActive ? 'bg-ink text-white' : 'hover:bg-sky'}`}>
+                                                    className={`flex w-full items-center gap-3 rounded-2xl p-3 pr-10 text-left transition-colors ${isActive ? 'bg-ink text-white' : 'hover:bg-sky'}`}>
                                                     <Avatar name={labelOf(conn.other)} size="md" online={conn.online} />
                                                     <div className="min-w-0 flex-grow">
                                                         <div className="flex items-baseline justify-between gap-2">
@@ -339,6 +400,21 @@ const Chats = () => {
                                 </ul>
                             </section>
                         )}
+
+                        {blocked.length > 0 && (
+                            <section className="border-t border-line p-3" aria-labelledby="blocked-title">
+                                <h2 id="blocked-title" className="px-2 pb-2 font-sans text-sm font-semibold">Blocked</h2>
+                                <ul className="flex flex-col gap-0.5">
+                                    {blocked.map(person => (
+                                        <li key={person._id} className="flex items-center gap-3 rounded-2xl p-3">
+                                            <Avatar name={labelOf(person)} size="sm" />
+                                            <p className="min-w-0 flex-grow truncate text-sm text-mist">{labelOf(person)}</p>
+                                            <button onClick={() => unblock(person)} className="text-xs font-semibold text-ink underline decoration-saffron decoration-2 underline-offset-4 hover:text-saffron-deep">Unblock</button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        )}
                     </div>
                 </aside>
 
@@ -346,6 +422,9 @@ const Chats = () => {
                 <main className={`${activeId ? 'flex' : 'hidden md:flex'} min-w-0 flex-grow flex-col bg-sky`}>
                     {!activeChat ? (
                         <div className="m-auto max-w-sm px-6 text-center">
+                            {notice && (
+                                <p role="status" className="mb-6 rounded-2xl bg-saffron-soft px-4 py-3 text-sm text-ink">{notice}</p>
+                            )}
                             <p className="font-display text-2xl font-bold">Pick a chat</p>
                             <p className="mt-2 text-mist">
                                 Or start a new one: ask a friend for their ChatSphere ID and enter it on the left.
@@ -373,6 +452,11 @@ const Chats = () => {
                                     <i className="ri-file-download-line" aria-hidden="true"></i>
                                     <span className="hidden sm:inline">Download CSV</span>
                                 </button>
+                                <KebabMenu
+                                    label={`Options for chat with ${labelOf(activeChat.other)}`}
+                                    items={chatMenuItems(activeChat)}
+                                    buttonClassName="flex h-10 w-10 items-center justify-center rounded-xl border border-line text-lg text-ink hover:bg-sky"
+                                />
                             </header>
 
                             <div ref={messageBox} className="message-box flex min-h-0 flex-grow flex-col gap-3 overflow-y-auto px-4 py-5 sm:px-8">
@@ -441,6 +525,32 @@ const Chats = () => {
                     )}
                 </main>
             </div>
+            {chatDialog && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs" onClick={() => !isDialogBusy && setChatDialog(null)}>
+                    <div role="dialog" aria-modal="true" aria-labelledby="chat-dialog-title"
+                        className="w-full max-w-md rounded-3xl bg-paper p-7" onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => { if (e.key === 'Escape' && !isDialogBusy) setChatDialog(null) }}>
+                        <h2 id="chat-dialog-title" className="text-2xl font-bold">
+                            {chatDialog.type === 'block' ? `Block ${labelOf(chatDialog.conn.other)}?` : `Delete chat with ${labelOf(chatDialog.conn.other)}?`}
+                        </h2>
+                        <p className="mt-2 text-mist">
+                            {chatDialog.type === 'block'
+                                ? 'The chat and its messages are deleted for both of you. They won’t be able to send you chat requests or add you to projects until you unblock them. They aren’t told they’re blocked.'
+                                : 'The chat and all its messages are deleted for both of you. You can send a new chat request later.'}
+                        </p>
+                        {chatDialog.type === 'delete' && (
+                            <p className="mt-3 text-sm text-mist">Want a copy first? Use <span className="font-semibold text-ink">Download CSV</span> in the chat header.</p>
+                        )}
+                        {dialogError && <p role="alert" className="mt-3 text-sm text-red-700">{dialogError}</p>}
+                        <div className="mt-6 flex justify-end gap-2">
+                            <button type="button" className="btn-ghost" onClick={() => setChatDialog(null)} autoFocus>Cancel</button>
+                            <button onClick={confirmChatDialog} disabled={isDialogBusy} className="btn bg-red-600 text-white hover:bg-red-700">
+                                {isDialogBusy ? 'Working…' : chatDialog.type === 'block' ? 'Block' : 'Delete chat'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     )
 }

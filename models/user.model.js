@@ -51,7 +51,17 @@ const userSchema = new mongoose.Schema({
     sparse: true,
     index: true,
   },
+
+  // People this user has blocked: they can't send requests or add this user to projects
+  blockedUsers: [ { type: mongoose.Schema.Types.ObjectId, ref: "user" } ],
 });
+
+// True if either person has blocked the other
+userSchema.statics.isBlockedBetween = async function (a, b) {
+  return Boolean(await this.exists({
+    $or: [ { _id: a, blockedUsers: b }, { _id: b, blockedUsers: a } ],
+  }));
+};
 
 // Give every new user a unique code (retry on the rare collision)
 userSchema.pre("save", async function () {

@@ -1,3 +1,4 @@
+import userModel from '../models/user.model.js';
 
 
 import projectModel from '../models/project.model.js';
@@ -80,6 +81,12 @@ export const addUsersToProject = async ({ projectId, users, userId }) => {
 
     if (!project) {
         throw new Error("User not belong to this project")
+    }
+
+    for (const id of users) {
+        if (await userModel.isBlockedBetween(userId, id)) {
+            throw new Error("You can’t add someone you’ve blocked, or who has blocked you.")
+        }
     }
 
     const blocked = new Set((project.blocked || []).map(String))
