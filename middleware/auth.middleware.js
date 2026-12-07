@@ -1,27 +1,31 @@
 import jwt from 'jsonwebtoken';
-import redisClient from '../services/redis.service.js';
+import { isTokenRevoked } from '../models/revokedToken.model.js';
+import userModel from '../models/user.model.js';
 
+const unauthorized = (res, error = 'Your session has ended. Please log in again.') =>
+    res.status(401).send({ error });
 
-export const authUser = async (req,res,next) =>{
-    try{
-        const token =req.cookies.token || req.headers.authorization.split(' ')[ 1];
+export const authUser = async (req, res, next) => {
+    try {
+        const token = req.cookies.token || req.headers.authorization?.split(' ')[ 1 ];
+        if (!token || token === 'null' || token === 'undefined') return unauthorized(res);
 
-        if(!token) {
-            return res.status(401).send({error: 'Unuthorized User'})
+        if (await isTokenRevoked(token)) {
+            res.cookie('token', '');
+            return unauthorized(res);
         }
-        const isBlackListed= await redisClient.get(token);
-        
-        if(isBlackListed){
-            res.cookie('token','');
-             return res.status(401).send({error: 'Unauthorized User'});
-        }
 
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-        const decoded= jwt.verify(token,process.env.JWT_SECRET);
-        req.user=decoded;
+        // The account must still exist (it may have been deleted)
+        const user = decoded._id
+            ? await userModel.findById(decoded._id).select('_id email')
+            : await userModel.findOne({ email: decoded.email }).select('_id email'); // older tokens
+        if (!user) return unauthorized(res, 'This account no longer exists. Please log in again.');
+
+        req.user = { ...decoded, _id: String(user._id), email: user.email };
         next();
-
-    }catch(error){
-        res.status(401).send({error: 'Unuthorized user'})
+    } catch (error) {
+        unauthorized(res);
     }
-} 
+};

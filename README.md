@@ -161,129 +161,53 @@ ChatSphere/
 
 ## Installation
 
-### Clone the Repository
+### Requirements
+
+* Node.js 20+
+* MongoDB (local or Atlas)
+* A Google Gemini API key (for the `@ai` assistant)
+
+### Setup
 
 ```bash
-git clone https://github.com/your-username/ChatSphere.git
+git clone https://github.com/satyambhatt001/ChatSphere.git
 cd ChatSphere
-```
-
-### Install Dependencies
-
-```bash
+cp .env.example .env   # then fill in your values
 npm install
 ```
 
-### Configure Environment Variables
+### Deploy for free
 
-Create a `.env` file in the project root.
+See [DEPLOY.md](DEPLOY.md): Vercel (frontend) + Render (backend) + MongoDB Atlas + Brevo, all on free plans.
 
-```env
-PORT=5000
+### Run
 
-MONGO_URI=your_mongodb_connection_string
-
-JWT_SECRET=your_jwt_secret_key
-
-CLIENT_URL=http://localhost:5173
+```bash
+npm run dev        # backend on :3000 and frontend on :5173
 ```
+
+On macOS you can also double-click `start-chatsphere.command`, which checks MongoDB, installs packages and starts everything.
 
 ---
 
-## Running the Application
+## Accounts and sign-in
 
-### Development Mode
+* Sign up and log in with your **email and password**.
+* Creating an account and resetting a password are confirmed with a **6-digit one-time code** sent by email.
+* Codes expire after 10 minutes, allow 5 wrong tries, can be resent every 30 seconds, and are stored only as hashes.
+* Email is sent over SMTP (e.g. Gmail with an app password). Until SMTP is set in `.env`, codes are printed in the server terminal.
+* Every account gets a public ChatSphere ID (e.g. `CS-7K4Q9P`) that others enter to send a chat request.
 
-```bash
-npm run dev
-```
+### Auth API
 
-### Start Backend Server
-
-```bash
-node server.js
-```
-
-### Build Frontend
-
-```bash
-npm run build
-```
-
-### Preview Production Build
-
-```bash
-npm run preview
-```
-
----
-
-## API Endpoints
-
-### Authentication
-
-#### Register User
-
-```http
-POST /api/auth/register
-```
-
-Request Body:
-
-```json
-{
-  "name": "John Doe",
-  "email": "john@example.com",
-  "password": "password123"
-}
-```
-
-#### Login User
-
-```http
-POST /api/auth/login
-```
-
-Request Body:
-
-```json
-{
-  "email": "john@example.com",
-  "password": "password123"
-}
-```
-
----
-
-### User Management
-
-#### Get User Profile
-
-```http
-GET /api/users/profile
-```
-
-#### Update User Profile
-
-```http
-PUT /api/users/profile
-```
-
----
-
-### Messaging
-
-#### Send Message
-
-```http
-POST /api/messages/send
-```
-
-#### Retrieve Conversation
-
-```http
-GET /api/messages/:conversationId
-```
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/auth/register` | `{ name, email, password }` → emails a code |
+| POST | `/auth/login` | `{ email, password }` → `{ user, token }` |
+| POST | `/auth/verify` | `{ challengeId, code }` → creates the account, returns `{ user, token }` |
+| POST | `/auth/resend` | `{ challengeId }` |
+| POST | `/auth/forgot` | `{ email }` → emails a reset code |
+| POST | `/auth/reset` | `{ challengeId, code, password }` → `{ user, token }` |
 
 ---
 

@@ -1,3 +1,4 @@
+import userModel from '../models/user.model.js';
 
 
 import projectModel from '../models/project.model.js';
@@ -17,7 +18,8 @@ export const createProject = async ({
     try {
         project = await projectModel.create({
             name,
-            users: [ userId ]
+            users: [ userId ],
+            owner: userId
         });
     } catch (error) {
         if (error.code === 11000) {
@@ -38,7 +40,7 @@ export const getAllProjectByUserId = async ({ userId }) => {
 
     const allUserProjects = await projectModel.find({
         users: userId
-    })
+    }).populate('users', 'name email userCode')
 
     return allUserProjects
 }
@@ -81,6 +83,17 @@ export const addUsersToProject = async ({ projectId, users, userId }) => {
         throw new Error("User not belong to this project")
     }
 
+    for (const id of users) {
+        if (await userModel.isBlockedBetween(userId, id)) {
+            throw new Error("You can’t add someone you’ve blocked, or who has blocked you.")
+        }
+    }
+
+    const blocked = new Set((project.blocked || []).map(String))
+    if (users.some(id => blocked.has(String(id)))) {
+        throw new Error("Someone you picked is blocked from this project. The owner can unblock them first.")
+    }
+
     const updatedProject = await projectModel.findOneAndUpdate({
         _id: projectId
     }, {
@@ -110,7 +123,7 @@ export const getProjectById = async ({ projectId }) => {
 
     const project = await projectModel.findOne({
         _id: projectId
-    }).populate('users')
+    }).populate('users', 'name email userCode').populate('blocked', 'name email userCode')
 
     return project;
 }
