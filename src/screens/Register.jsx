@@ -1,21 +1,23 @@
-
-
 import React, { useState, useContext } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { UserContext } from '../context/user.context'
 import axios from '../config/axios'
+import { UserContext } from '../context/user.context'
+import AuthLayout from '../components/AuthLayout'
+import { apiErrorMessage } from '../utils/apiError'
 
 const Register = () => {
-    const [email, setEmail] = useState('')
-    const [password, setPassword] = useState('')
-    const [error, setError] = useState('') // Error state
+    const [ email, setEmail ] = useState('')
+    const [ password, setPassword ] = useState('')
+    const [ error, setError ] = useState('')
+    const [ isSubmitting, setIsSubmitting ] = useState(false)
 
     const { setUser } = useContext(UserContext)
     const navigate = useNavigate()
 
     function submitHandler(e) {
         e.preventDefault()
-        setError('') // Reset error state on submission
+        setError('')
+        setIsSubmitting(true)
 
         axios.post('/users/register', { email, password })
             .then((res) => {
@@ -24,62 +26,59 @@ const Register = () => {
                 navigate('/')
             })
             .catch((err) => {
-                const errorMessage = err.response?.data?.message || 'Registration failed. Please try again.'
-                setError(errorMessage)
-
-               
-                setTimeout(() => setError(''), 3000)
+                setError(apiErrorMessage(err, 'Couldn’t create your account. Please try again.'))
             })
+            .finally(() => setIsSubmitting(false))
     }
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-r from-gray-900 to-gray-800">
-            <div className="bg-gray-800 p-10 rounded-2xl shadow-2xl w-full max-w-md transform transition-all hover:scale-105 hover:shadow-3xl">
-                <h2 className="text-4xl font-bold text-white mb-8 text-center animate-fade-in">Create an Account</h2>
+        <AuthLayout title="Create your account" subtitle="Start a project, invite your team, and chat with @ai.">
+            <form onSubmit={submitHandler} className="space-y-5" noValidate>
+                <div>
+                    <label className="label" htmlFor="email">Email</label>
+                    <input
+                        id="email"
+                        type="email"
+                        autoComplete="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="field"
+                        placeholder="you@example.com"
+                    />
+                </div>
+                <div>
+                    <label className="label" htmlFor="password">Password</label>
+                    <input
+                        id="password"
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                        minLength={6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="field"
+                        aria-describedby="password-hint"
+                    />
+                    <p id="password-hint" className="mt-1.5 text-xs text-mist">At least 6 characters.</p>
+                </div>
+
                 {error && (
-                    <div className="bg-red-500 text-white p-3 rounded-md mb-4 text-center">
-                        {error}
-                    </div>
+                    <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
                 )}
-                <form onSubmit={submitHandler} className="space-y-6">
-                    <div className="animate-slide-in">
-                        <label className="block text-gray-400 mb-2 text-sm font-medium" htmlFor="email">Email</label>
-                        <input
-                            onChange={(e) => setEmail(e.target.value)}
-                            type="email"
-                            id="email"
-                            className="w-full p-4 rounded-xl bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200 placeholder-gray-400"
-                            placeholder="Enter your email"
-                        />
-                    </div>
-                    <div className="animate-slide-in delay-100">
-                        <label className="block text-gray-400 mb-2 text-sm font-medium" htmlFor="password">Password</label>
-                        <input
-                            onChange={(e) => setPassword(e.target.value)}
-                            type="password"
-                            id="password"
-                            className="w-full p-4 rounded-xl bg-gray-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200 placeholder-gray-400"
-                            placeholder="Enter your password"
-                        />
-                    </div>
-                    <button
-                        type="submit"
-                        className="w-full p-4 rounded-xl bg-gradient-to-r from-blue-500 to-blue-600 text-white font-semibold hover:from-blue-600 hover:to-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200 animate-fade-in"
-                    >
-                        Register
-                    </button>
-                </form>
-                <p className="text-gray-400 mt-6 text-center animate-fade-in">
-                    Already have an account?{" "}
-                    <Link
-                        to="/login"
-                        className="text-blue-400 hover:text-blue-500 hover:underline transition-all duration-200"
-                    >
-                        Login
-                    </Link>
-                </p>
-            </div>
-        </div>
+
+                <button type="submit" disabled={isSubmitting} className="btn-ink w-full py-3 text-base">
+                    {isSubmitting ? 'Creating account…' : 'Create account'}
+                </button>
+            </form>
+
+            <p className="mt-8 text-sm text-mist">
+                Already have an account?{' '}
+                <Link to="/login" className="font-semibold text-ink underline decoration-saffron decoration-2 underline-offset-4 hover:text-saffron-deep">
+                    Log in
+                </Link>
+            </p>
+        </AuthLayout>
     )
 }
 

@@ -3,6 +3,8 @@ import projectModel from '../models/project.model.js';
 import * as projectService from '../services/project.service.js';
 import userModel from '../models/user.model.js';
 import { validationResult } from 'express-validator';
+import messageModel from '../models/message.model.js';
+import mongoose from 'mongoose';
 
 
 export const createProject = async (req, res) => {
@@ -131,4 +133,30 @@ export const updateFileTree = async (req, res) => {
         res.status(400).json({ error: err.message })
     }
 
+}
+
+export const getProjectMessages = async (req, res) => {
+    try {
+        const { projectId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(projectId)) {
+            return res.status(400).json({ error: 'Invalid projectId' });
+        }
+
+        const loggedInUser = await userModel.findOne({ email: req.user.email });
+        const project = await projectModel.findOne({ _id: projectId, users: loggedInUser._id });
+        if (!project) {
+            return res.status(403).json({ error: 'You are not a member of this project' });
+        }
+
+        const messages = await messageModel
+            .find({ project: projectId })
+            .sort({ createdAt: 1 })
+            .limit(500)
+            .lean();
+
+        return res.status(200).json({ messages });
+    } catch (err) {
+        console.log(err);
+        res.status(400).json({ error: err.message });
+    }
 }

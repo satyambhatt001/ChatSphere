@@ -41,4 +41,10 @@ router.put(
   projectController.updateFileTree
 );
 
+router.get(
+  "/messages/:projectId",
+  authMiddleware.authUser,
+  projectController.getProjectMessages
+);
+
 export default router;

@@ -2,22 +2,87 @@
 @tailwind components;
 @tailwind utilities;
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+  }
+
+  body {
+    @apply bg-sky font-sans text-ink antialiased;
+  }
+
+  h1, h2, h3 {
+    @apply font-display;
+    letter-spacing: -0.01em;
+  }
+
+  :focus-visible {
+    outline: 2px solid #F2A93B;
+    outline-offset: 2px;
+  }
 }
 
-html,
-body {
-  height: 100%;
-  width: 100%;
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-saffron text-ink hover:bg-saffron-deep hover:text-white;
+  }
+  .btn-ink {
+    @apply btn bg-ink text-white hover:bg-ink-2;
+  }
+  .btn-ghost {
+    @apply btn text-ink hover:bg-sky-deep;
+  }
+  .field {
+    @apply w-full rounded-xl border border-line bg-paper px-4 py-3 text-ink placeholder:text-mist transition-colors focus:border-ink focus:outline-none;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-ink;
+  }
 }
 
-.message-box{
+/* Chat scroll area */
+.message-box {
   scroll-behavior: smooth;
+  scrollbar-width: thin;
 }
 
-.message-box::-webkit-scrollbar{
-  display:none;
+/* Orbit animation on the sign-in screens: one slow turn, then rest */
+@keyframes orbit-in {
+  from { transform: rotate(-90deg); opacity: 0; }
+  to   { transform: rotate(0deg);   opacity: 1; }
+}
+.orbit-ring {
+  animation: orbit-in 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+.orbit-ring.delay-1 { animation-delay: 0.15s; }
+.orbit-ring.delay-2 { animation-delay: 0.3s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-ring { animation: none; }
+  .message-box { scroll-behavior: auto; }
+}
+
+/* Code editor */
+.code-editor-area pre,
+.code-editor-area code.hljs {
+  @apply font-mono text-[13px] leading-6;
+  background: transparent !important;
+}
+
+/* AI replies: readable markdown with dark code blocks */
+.ai-message p + p { margin-top: 0.5rem; }
+.ai-message ul, .ai-message ol { margin: 0.5rem 0; padding-left: 1.25rem; list-style: disc; }
+.ai-message pre {
+  @apply my-2 overflow-auto rounded-xl bg-ink-3 p-3 font-mono text-[12.5px] leading-5 text-white/90;
+}
+.ai-message :not(pre) > code {
+  @apply rounded bg-white/70 px-1 py-0.5 font-mono text-[13px];
 }

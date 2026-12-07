@@ -2,10 +2,11 @@ import React, { useState, useEffect, useContext, useRef } from 'react'
 import { UserContext } from '../context/user.context'
 import { useNavigate, useLocation } from 'react-router-dom'
 import axios from '../config/axios'
-import { initializeSocket, receiveMessage, sendMessage } from '../config/socket'
+import { initializeSocket, receiveMessage, sendMessage, getSocket, disconnectSocket } from '../config/socket'
 import Markdown from 'markdown-to-jsx'
 import hljs from 'highlight.js';
 import { getWebContainer } from '../config/webContainer'
+import Avatar, { AvatarStack } from '../components/Avatar'
 
 
 
@@ -28,6 +29,24 @@ function SyntaxHighlightedCode(props) {
 const Project = () => {
 
     const location = useLocation()
+    const navigate = useNavigate()
+
+    // Opening /project directly (e.g. after a refresh) has no project data - go home instead of crashing
+    if (!location.state?.project) {
+        return <RedirectHome navigate={navigate} />
+    }
+
+    return <ProjectView location={location} />
+}
+
+function RedirectHome({ navigate }) {
+    useEffect(() => { navigate('/') }, [ navigate ])
+    return null
+}
+
+const ProjectView = ({ location }) => {
+
+    const navigate = useNavigate()
 
     const [ isSidePanelOpen, setIsSidePanelOpen ] = useState(false)
     const [ isModalOpen, setIsModalOpen ] = useState(false)
@@ -38,6 +57,9 @@ const Project = () => {
     const messageBox = React.createRef()
 
     const [ users, setUsers ] = useState([])
+    const [ collabError, setCollabError ] = useState('')
+    const [ chatError, setChatError ] = useState('')
+    const [ isAdding, setIsAdding ] = useState(false)
     const [ messages, setMessages ] = useState([]) // New state variable for messages
     const [ fileTree, setFileTree ] = useState({})
 
@@ -65,39 +87,80 @@ const Project = () => {
     }
 
 
-    function addCollaborators() {
+    function refreshProject() {
+        return axios.get(`/projects/get-project/${location.state.project._id}`).then(res => {
+            setProject(res.data.project)
+            return res.data.project
+        })
+    }
 
+    function addCollaborators() {
+        setCollabError('')
+
+        if (selectedUserId.size === 0) {
+            setCollabError('Select at least one user to add.')
+            return
+        }
+
+        setIsAdding(true)
         axios.put("/projects/add-user", {
             projectId: location.state.project._id,
             users: Array.from(selectedUserId)
-        }).then(res => {
-            console.log(res.data)
-            setIsModalOpen(false)
+        }).then(() => refreshProject())
+            .then(() => {
+                // Show the updated collaborator list right away
+                setSelectedUserId(new Set())
+                setIsModalOpen(false)
+                setIsSidePanelOpen(true)
+            })
+            .catch(err => {
+                const data = err.response?.data
+                setCollabError(
+                    data?.error || data?.errors?.[0]?.msg ||
+                    (typeof data === 'string' && data) ||
+                    'Could not add collaborators. Please try again.'
+                )
+            })
+            .finally(() => setIsAdding(false))
+    }
 
-        }).catch(err => {
-            console.log(err)
-        })
+    function closeCollabModal() {
+        setIsModalOpen(false)
+        setSelectedUserId(new Set())
+        setCollabError('')
+    }
 
+    // Users who aren't in this project yet
+    const memberIds = new Set((project.users || []).map(u => (typeof u === 'string' ? u : u._id)))
+    const availableUsers = users.filter(u => !memberIds.has(u._id))
+
+    // Add a message unless one with the same _id is already shown
+    const addMessage = (msg) => {
+        setMessages(prev => (msg._id && prev.some(m => m._id === msg._id)) ? prev : [ ...prev, msg ])
     }
 
     const send = () => {
+        const text = message.trim()
+        if (!text) return
 
-        sendMessage('project-message', {
-            message,
-            sender: user
-        })
-        setMessages(prevMessages => [ ...prevMessages, { sender: user, message } ]) // Update messages state
+        sendMessage('project-message', { message: text })
+        // Show our own message immediately (the server sends it to everyone else)
+        setMessages(prevMessages => [ ...prevMessages, { sender: { _id: user._id, email: user.email }, message: text } ])
         setMessage("")
-
     }
 
     function WriteAiMessage(message) {
 
-        const messageObject = JSON.parse(message)
+        let messageObject
+        try {
+            messageObject = JSON.parse(message)
+        } catch {
+            messageObject = { text: String(message) }
+        }
 
         return (
             <div
-                className='overflow-auto bg-slate-950 text-white rounded-sm p-2'
+                className='ai-message w-full overflow-auto rounded-2xl rounded-bl-md border border-saffron/40 bg-saffron-soft px-4 py-3 text-[15px] leading-relaxed text-ink'
             >
                 <Markdown
                     children={messageObject.text}
@@ -128,32 +191,37 @@ const Project = () => {
             
             if (data.sender._id == 'ai') {
 
-
-                const message = JSON.parse(data.message)
-
-                console.log(message)
-
-                webContainer?.mount(message.fileTree)
+                let message = {}
+                try { message = JSON.parse(data.message) } catch { /* plain text */ }
 
                 if (message.fileTree) {
-                    setFileTree(message.fileTree || {})
+                    webContainer?.mount(message.fileTree)
+                    setFileTree(message.fileTree)
                 }
-                setMessages(prevMessages => [ ...prevMessages, data ]) // Update messages state
+                addMessage(data)
             } else {
-
-
-                setMessages(prevMessages => [ ...prevMessages, data ]) // Update messages state
+                addMessage(data)
             }
         })
 
 
-        axios.get(`/projects/get-project/${location.state.project._id}`).then(res => {
+        const socket = getSocket()
+        socket.on('connect', () => setChatError(''))
+        socket.on('connect_error', err => setChatError(`Chat not connected: ${err.message}`))
+        socket.on('message-error', data => setChatError(data?.error || 'Message could not be sent.'))
 
-            console.log(res.data.project)
+        // Load earlier messages
+        axios.get(`/projects/messages/${location.state.project._id}`).then(res => {
+            setMessages(prev => {
+                const shown = new Set(prev.map(m => m._id).filter(Boolean))
+                const history = (res.data.messages || []).filter(m => !shown.has(m._id))
+                return [ ...history, ...prev ]
+            })
+        }).catch(err => console.log(err))
 
-            setProject(res.data.project)
-            setFileTree(res.data.project.fileTree || {})
-        })
+        refreshProject().then(p => {
+            setFileTree(p?.fileTree || {})
+        }).catch(err => console.log(err))
 
         axios.get('/users/all').then(res => {
 
@@ -164,6 +232,9 @@ const Project = () => {
             console.log(err)
 
         })
+
+        // Close the chat connection when leaving the page (or on hot reload)
+        return () => disconnectSocket()
 
     }, [])
 
@@ -179,247 +250,323 @@ const Project = () => {
     }
 
 
-    // Removed appendIncomingMessage and appendOutgoingMessage functions
+    const [ runStatus, setRunStatus ] = useState('idle') // idle | installing | running
 
-    function scrollToBottom() {
-        messageBox.current.scrollTop = messageBox.current.scrollHeight
+    // Keep the newest message in view
+    useEffect(() => {
+        if (messageBox.current) {
+            messageBox.current.scrollTop = messageBox.current.scrollHeight
+        }
+    }, [ messages ])
+
+    async function runProject() {
+        if (!webContainer) return
+        try {
+            setRunStatus('installing')
+            await webContainer.mount(fileTree)
+
+            const installProcess = await webContainer.spawn("npm", [ "install" ])
+            installProcess.output.pipeTo(new WritableStream({
+                write(chunk) { console.log(chunk) }
+            }))
+            await installProcess.exit
+
+            if (runProcess) {
+                runProcess.kill()
+            }
+
+            const tempRunProcess = await webContainer.spawn("npm", [ "start" ])
+            tempRunProcess.output.pipeTo(new WritableStream({
+                write(chunk) { console.log(chunk) }
+            }))
+            setRunProcess(tempRunProcess)
+            setRunStatus('running')
+
+            webContainer.on('server-ready', (port, url) => {
+                setIframeUrl(url)
+            })
+        } catch (err) {
+            console.log(err)
+            setRunStatus('idle')
+        }
     }
 
+    const isMine = (msg) => String(msg.sender?._id) === String(user?._id)
+    const isAi = (msg) => msg.sender?._id === 'ai'
+    const hasFiles = Object.keys(fileTree).length > 0
+
     return (
-        //my code
-        <main className='h-screen w-screen flex'>
-            <section className="left relative flex flex-col h-screen min-w-96 bg-slate-300">
-                <header className='flex justify-between items-center p-2 px-4 w-full bg-slate-100 absolute z-10 top-0'>
-                    <button className='flex gap-2' onClick={() => setIsModalOpen(true)}>
-                        <i className="ri-add-fill mr-1"></i>
-                        <p>Add collaborator</p>
+        <main className='flex h-screen w-screen overflow-hidden bg-sky'>
+
+            {/* ---------- Chat ---------- */}
+            <section className="relative flex h-screen w-full min-w-0 flex-col border-r border-line bg-sky md:w-[400px] md:min-w-[400px]">
+                <header className='flex items-center gap-3 bg-ink px-4 py-3 text-white'>
+                    <button onClick={() => navigate('/')} className='rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white' aria-label="Back to projects">
+                        <i className="ri-arrow-left-line text-lg" aria-hidden="true"></i>
                     </button>
-                    <button onClick={() => setIsSidePanelOpen(!isSidePanelOpen)} className='p-2'>
-                        <i className="ri-group-fill"></i>
+                    <div className='min-w-0 flex-grow'>
+                        <h1 className='truncate text-lg font-bold leading-tight'>{project.name}</h1>
+                        <button onClick={() => setIsSidePanelOpen(true)} className='text-xs text-white/60 underline-offset-2 hover:text-white hover:underline'>
+                            {(project.users || []).length} {(project.users || []).length === 1 ? 'member' : 'members'}
+                        </button>
+                    </div>
+                    <button onClick={() => setIsSidePanelOpen(true)} aria-label="Show collaborators" className='hidden sm:block'>
+                        <AvatarStack users={(project.users || []).filter(u => u && u.email)} max={3} />
+                    </button>
+                    <button onClick={() => setIsModalOpen(true)} className='btn bg-saffron px-3 py-2 text-ink hover:bg-white' aria-label="Add collaborators">
+                        <i className="ri-user-add-line" aria-hidden="true"></i>
                     </button>
                 </header>
-                <div className="conversation-area pt-14 pb-10 flex-grow flex flex-col h-full relative">
 
-                    <div
-                        ref={messageBox}
-                        className="message-box p-1 flex-grow flex flex-col gap-1 overflow-auto max-h-full scrollbar-hide">
-                        {messages.map((msg, index) => (
-                            <div key={index} className={`${msg.sender._id === 'ai' ? 'max-w-80' : 'max-w-52'} ${msg.sender._id == user._id.toString() && 'ml-auto'}  message flex flex-col p-2 bg-slate-50 w-fit rounded-md`}>
-                                <small className='opacity-65 text-xs'>{msg.sender.email}</small>
-                                <div className='text-sm'>
-                                    {msg.sender._id === 'ai' ?
+                <div
+                    ref={messageBox}
+                    className="message-box flex flex-grow flex-col gap-4 overflow-y-auto px-4 py-5">
+                    {messages.length === 0 && (
+                        <div className='m-auto max-w-xs text-center'>
+                            <p className='font-display text-xl font-bold'>Start the conversation</p>
+                            <p className='mt-1 text-sm text-mist'>Messages are shared with everyone in this project. Start one with @ai to ask the assistant for code.</p>
+                        </div>
+                    )}
+                    {messages.map((msg, index) => {
+                        const mine = isMine(msg)
+                        const ai = isAi(msg)
+                        return (
+                            <div key={msg._id || index} className={`flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
+                                {!mine && <Avatar email={msg.sender?.email} isAi={ai} size="xs" />}
+                                <div className={`flex min-w-0 flex-col ${mine ? 'items-end' : 'items-start'} ${ai ? 'max-w-[92%]' : 'max-w-[78%]'}`}>
+                                    {!mine && (
+                                        <span className='mb-1 px-1 text-xs font-medium text-mist'>
+                                            {ai ? 'AI assistant' : msg.sender?.email}
+                                        </span>
+                                    )}
+                                    {ai ? (
                                         WriteAiMessage(msg.message)
-                                        : <p>{msg.message}</p>}
+                                    ) : (
+                                        <p className={`whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed ${mine
+                                            ? 'rounded-br-md bg-ink text-white'
+                                            : 'rounded-bl-md bg-paper text-ink'}`}>
+                                            {msg.message}
+                                        </p>
+                                    )}
                                 </div>
                             </div>
-                        ))}
-                    </div>
+                        )
+                    })}
+                </div>
 
-                    <div className="inputField w-full flex absolute bottom-0">
+                {chatError && (
+                    <p role="alert" className='mx-4 mb-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700'>{chatError}</p>
+                )}
+                <div className="border-t border-line bg-paper p-3">
+                    <div className='flex items-center gap-2 rounded-2xl border border-line bg-sky px-2 focus-within:border-ink'>
                         <input
                             value={message}
                             onChange={(e) => setMessage(e.target.value)}
-                            className='p-2 px-4 border-none outline-none flex-grow' type="text" placeholder='Enter message' />
+                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send() } }}
+                            aria-label="Message"
+                            className='min-w-0 flex-grow bg-transparent px-2 py-3 text-[15px] outline-none placeholder:text-mist'
+                            type="text"
+                            placeholder='Message the team, or start with @ai' />
                         <button
                             onClick={send}
-                            className='px-5 bg-slate-950 text-white'><i className="ri-send-plane-fill"></i></button>
+                            disabled={!message.trim()}
+                            aria-label="Send message"
+                            className='flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-white transition-colors hover:bg-ink-2 disabled:bg-line disabled:text-mist'>
+                            <i className="ri-send-plane-2-fill" aria-hidden="true"></i>
+                        </button>
                     </div>
                 </div>
-                <div className={`sidePanel w-full h-full flex flex-col gap-2 bg-slate-50 absolute transition-all ease-in duration-300 ${isSidePanelOpen ? 'translate-x-0' : '-translate-x-full'} top-0`}>
 
-                    <header className='flex justify-between items-center px-4 p-2 bg-slate-200'>
-
-                        <h1
-                            className='font-semibold text-lg'
-                        >Collaborators</h1>
-
-                        <button onClick={() => setIsSidePanelOpen(!isSidePanelOpen)} className='p-2'>
-                            <i className="ri-close-fill"></i>
+                {/* Collaborators panel */}
+                <div className={`absolute inset-0 z-20 flex flex-col bg-paper transition-transform duration-300 ease-out ${isSidePanelOpen ? 'translate-x-0' : '-translate-x-full'}`}
+                    aria-hidden={!isSidePanelOpen}>
+                    <header className='flex items-center justify-between bg-ink px-4 py-4 text-white'>
+                        <h2 className='text-lg font-bold'>People in {project.name}</h2>
+                        <button onClick={() => setIsSidePanelOpen(false)} className='rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white' aria-label="Close">
+                            <i className="ri-close-line text-lg" aria-hidden="true"></i>
                         </button>
                     </header>
-                    <div className="users flex flex-col gap-2">
-
-                        {project.users && project.users.map(user => {
-
-
-                            return (
-                                <div className="user cursor-pointer hover:bg-slate-200 p-2 flex gap-2 items-center">
-                                    <div className='aspect-square rounded-full w-fit h-fit flex items-center justify-center p-5 text-white bg-slate-600'>
-                                        <i className="ri-user-fill absolute"></i>
-                                    </div>
-                                    <h1 className='font-semibold text-lg'>{user.email}</h1>
+                    <ul className="flex flex-col p-2">
+                        {project.users && project.users.map(member => (
+                            <li key={member._id || member} className="flex items-center gap-3 rounded-xl p-3">
+                                <Avatar email={member.email} size="md" />
+                                <div className='min-w-0'>
+                                    <p className='truncate font-medium'>{member.email}</p>
+                                    {String(member._id) === String(user?._id) && <p className='text-xs text-mist'>You</p>}
                                 </div>
-                            )
-
-
-                        })}
+                            </li>
+                        ))}
+                    </ul>
+                    <div className='mt-auto border-t border-line p-4'>
+                        <button onClick={() => { setIsSidePanelOpen(false); setIsModalOpen(true) }} className='btn-primary w-full'>
+                            <i className="ri-user-add-line" aria-hidden="true"></i>
+                            Add collaborators
+                        </button>
                     </div>
                 </div>
             </section>
 
-            <section className="right  bg-red-50 flex-grow h-full flex">
+            {/* ---------- Workspace ---------- */}
+            <section className="hidden h-full min-w-0 flex-grow md:flex">
 
-                <div className="explorer h-full max-w-64 min-w-52 bg-slate-200">
-                    <div className="file-tree w-full">
-                        {
-                            Object.keys(fileTree).map((file, index) => (
-                                <button
-                                    key={index}
-                                    onClick={() => {
-                                        setCurrentFile(file)
-                                        setOpenFiles([ ...new Set([ ...openFiles, file ]) ])
-                                    }}
-                                    className="tree-element cursor-pointer p-2 px-4 flex items-center gap-2 bg-slate-300 w-full">
-                                    <p
-                                        className='font-semibold text-lg'
-                                    >{file}</p>
-                                </button>))
-
-                        }
-                    </div>
-
-                </div>
-
-
-                <div className="code-editor flex flex-col flex-grow h-full shrink">
-
-                    <div className="top flex justify-between w-full">
-
-                        <div className="files flex">
-                            {
-                                openFiles.map((file, index) => (
-                                    <button
-                                        key={index}
-                                        onClick={() => setCurrentFile(file)}
-                                        className={`open-file cursor-pointer p-2 px-4 flex items-center w-fit gap-2 bg-slate-300 ${currentFile === file ? 'bg-slate-400' : ''}`}>
-                                        <p
-                                            className='font-semibold text-lg'
-                                        >{file}</p>
-                                    </button>
-                                ))
-                            }
-                        </div>
-
-                        <div className="actions flex gap-2">
+                <nav className="flex h-full w-56 shrink-0 flex-col border-r border-line bg-paper" aria-label="Files">
+                    <p className='px-4 pb-2 pt-4 font-display text-sm font-bold'>Files</p>
+                    <div className="flex flex-col gap-0.5 px-2">
+                        {Object.keys(fileTree).map((file) => (
                             <button
-                                onClick={async () => {
-                                    await webContainer.mount(fileTree)
-
-
-                                    const installProcess = await webContainer.spawn("npm", [ "install" ])
-
-
-
-                                    installProcess.output.pipeTo(new WritableStream({
-                                        write(chunk) {
-                                            console.log(chunk)
-                                        }
-                                    }))
-
-                                    if (runProcess) {
-                                        runProcess.kill()
-                                    }
-
-                                    let tempRunProcess = await webContainer.spawn("npm", [ "start" ]);
-
-                                    tempRunProcess.output.pipeTo(new WritableStream({
-                                        write(chunk) {
-                                            console.log(chunk)
-                                        }
-                                    }))
-
-                                    setRunProcess(tempRunProcess)
-
-                                    webContainer.on('server-ready', (port, url) => {
-                                        console.log(port, url)
-                                        setIframeUrl(url)
-                                    })
-
+                                key={file}
+                                onClick={() => {
+                                    setCurrentFile(file)
+                                    setOpenFiles([ ...new Set([ ...openFiles, file ]) ])
                                 }}
-                                className='p-2 px-4 bg-slate-300 text-white rounded-md transition duration-300 ease-in-out transform hover:bg-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-max'
-                            >
-                                Run
+                                className={`flex items-center gap-2 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${currentFile === file ? 'bg-ink text-white' : 'text-ink hover:bg-sky'}`}>
+                                <i className="ri-file-code-line opacity-70" aria-hidden="true"></i>
+                                <span className='truncate'>{file}</span>
                             </button>
-
-
-                        </div>
+                        ))}
                     </div>
-                    <div className="bottom flex flex-grow max-w-full shrink overflow-auto">
-                        {
-                            fileTree[ currentFile ] && (
-                                <div className="code-editor-area h-full overflow-auto flex-grow bg-slate-50">
-                                    <pre
-                                        className="hljs h-full">
-                                        <code
-                                            className="hljs h-full outline-none"
-                                            contentEditable
-                                            suppressContentEditableWarning
-                                            onBlur={(e) => {
-                                                const updatedContent = e.target.innerText;
-                                                const ft = {
-                                                    ...fileTree,
-                                                    [ currentFile ]: {
-                                                        file: {
-                                                            contents: updatedContent
-                                                        }
-                                                    }
-                                                }
-                                                setFileTree(ft)
-                                                saveFileTree(ft)
-                                            }}
-                                            dangerouslySetInnerHTML={{ __html: hljs.highlight('javascript', fileTree[ currentFile ].file.contents).value }}
-                                            style={{
-                                                whiteSpace: 'pre-wrap',
-                                                paddingBottom: '25rem',
-                                                counterSet: 'line-numbering',
-                                            }}
-                                        />
-                                    </pre>
-                                </div>
-                            )
-                        }
-                    </div>
+                    {!hasFiles && (
+                        <p className='px-4 text-sm leading-relaxed text-mist'>
+                            No files yet. Ask in the chat, for example “@ai create an express server”, and the files appear here.
+                        </p>
+                    )}
+                </nav>
 
-                </div>
-
-                {iframeUrl && webContainer &&
-                    (<div className="flex min-w-96 flex-col h-full">
-                        <div className="address-bar">
-                            <input type="text"
-                                onChange={(e) => setIframeUrl(e.target.value)}
-                                value={iframeUrl} className="w-full p-2 px-4 bg-slate-200" />
-                        </div>
-                        <iframe src={iframeUrl} className="w-full h-full"></iframe>
-                    </div>)
-                }
-
-
-            </section>
-
-            {isModalOpen && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center">
-                    <div className="bg-white p-4 rounded-md w-96 max-w-full relative">
-                        <header className='flex justify-between items-center mb-4'>
-                            <h2 className='text-xl font-semibold'>Select User</h2>
-                            <button onClick={() => setIsModalOpen(false)} className='p-2'>
-                                <i className="ri-close-fill"></i>
-                            </button>
-                        </header>
-                        <div className="users-list flex flex-col gap-2 mb-16 max-h-96 overflow-auto">
-                            {users.map(user => (
-                                <div key={user.id} className={`user cursor-pointer hover:bg-slate-200 ${Array.from(selectedUserId).indexOf(user._id) != -1 ? 'bg-slate-200' : ""} p-2 flex gap-2 items-center`} onClick={() => handleUserClick(user._id)}>
-                                    <div className='aspect-square relative rounded-full w-fit h-fit flex items-center justify-center p-5 text-white bg-slate-600'>
-                                        <i className="ri-user-fill absolute"></i>
-                                    </div>
-                                    <h1 className='font-semibold text-lg'>{user.email}</h1>
-                                </div>
+                <div className="flex h-full min-w-0 flex-grow flex-col bg-ink-3">
+                    <div className="flex items-center justify-between border-b border-white/10 bg-ink">
+                        <div className="flex min-w-0 overflow-x-auto">
+                            {openFiles.map((file) => (
+                                <button
+                                    key={file}
+                                    onClick={() => setCurrentFile(file)}
+                                    className={`shrink-0 border-r border-white/10 px-4 py-3 font-mono text-xs transition-colors ${currentFile === file ? 'bg-ink-3 text-white' : 'text-white/50 hover:text-white'}`}>
+                                    {file}
+                                </button>
                             ))}
                         </div>
-                        <button
-                            onClick={addCollaborators}
-                            className='absolute bottom-4 left-1/2 transform -translate-x-1/2 px-4 py-2 bg-blue-600 text-white rounded-md'>
-                            Add Collaborators
-                        </button>
+                        <div className="shrink-0 p-2">
+                            <button
+                                onClick={runProject}
+                                disabled={!hasFiles || !webContainer || runStatus === 'installing'}
+                                className='btn-primary px-4 py-2'>
+                                <i className={runStatus === 'installing' ? 'ri-loader-4-line animate-spin' : 'ri-play-fill'} aria-hidden="true"></i>
+                                {runStatus === 'installing' ? 'Installing…' : runStatus === 'running' ? 'Run again' : 'Run'}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex min-h-0 flex-grow overflow-auto">
+                        {fileTree[ currentFile ] ? (
+                            <div className="code-editor-area h-full flex-grow overflow-auto px-2 py-3 text-white/90">
+                                <pre className="hljs h-full">
+                                    <code
+                                        className="hljs h-full outline-none"
+                                        contentEditable
+                                        suppressContentEditableWarning
+                                        spellCheck={false}
+                                        onBlur={(e) => {
+                                            const updatedContent = e.target.innerText;
+                                            const ft = {
+                                                ...fileTree,
+                                                [ currentFile ]: {
+                                                    file: {
+                                                        contents: updatedContent
+                                                    }
+                                                }
+                                            }
+                                            setFileTree(ft)
+                                            saveFileTree(ft)
+                                        }}
+                                        dangerouslySetInnerHTML={{ __html: hljs.highlight('javascript', fileTree[ currentFile ].file.contents).value }}
+                                        style={{
+                                            whiteSpace: 'pre-wrap',
+                                            paddingBottom: '25rem',
+                                            counterSet: 'line-numbering',
+                                        }}
+                                    />
+                                </pre>
+                            </div>
+                        ) : (
+                            <div className='m-auto max-w-sm px-6 text-center'>
+                                <p className='font-display text-lg font-bold text-white'>
+                                    {hasFiles ? 'Pick a file to open it' : 'Code from @ai shows up here'}
+                                </p>
+                                <p className='mt-1 text-sm text-white/50'>
+                                    {hasFiles ? 'Changes save when you click outside the editor.' : 'Then press Run to install and start it right in your browser.'}
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                {iframeUrl && webContainer && (
+                    <div className="flex h-full w-[400px] shrink-0 flex-col border-l border-line bg-paper">
+                        <div className="flex items-center gap-2 border-b border-line p-2">
+                            <i className="ri-global-line pl-1 text-mist" aria-hidden="true"></i>
+                            <input type="text"
+                                aria-label="Preview address"
+                                onChange={(e) => setIframeUrl(e.target.value)}
+                                value={iframeUrl}
+                                className="min-w-0 flex-grow rounded-lg bg-sky px-3 py-1.5 font-mono text-xs outline-none focus:ring-1 focus:ring-ink" />
+                        </div>
+                        <iframe src={iframeUrl} title="App preview" className="h-full w-full"></iframe>
+                    </div>
+                )}
+            </section>
+
+            {/* ---------- Add collaborators ---------- */}
+            {isModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs" onClick={closeCollabModal}>
+                    <div role="dialog" aria-modal="true" aria-labelledby="add-people-title"
+                        className="flex max-h-[80vh] w-full max-w-md flex-col rounded-3xl bg-paper p-6"
+                        onClick={(e) => e.stopPropagation()}>
+                        <header className='flex items-start justify-between'>
+                            <div>
+                                <h2 id="add-people-title" className='text-2xl font-bold'>Add collaborators</h2>
+                                <p className='mt-1 text-sm text-mist'>They’ll see {project.name} on their home page and can join the chat.</p>
+                            </div>
+                            <button onClick={closeCollabModal} className='rounded-lg p-1.5 text-mist hover:bg-sky hover:text-ink' aria-label="Close">
+                                <i className="ri-close-line text-lg" aria-hidden="true"></i>
+                            </button>
+                        </header>
+
+                        <ul className="mt-5 flex min-h-0 flex-col gap-1 overflow-auto">
+                            {availableUsers.length === 0 && (
+                                <li className='rounded-2xl bg-sky p-4 text-sm text-mist'>
+                                    {users.length === 0
+                                        ? 'No one else has an account yet. Ask a teammate to sign up (or create a second account in an incognito window), then come back here.'
+                                        : 'Everyone with an account is already in this project.'}
+                                </li>
+                            )}
+                            {availableUsers.map(u => {
+                                const selected = selectedUserId.has(u._id)
+                                return (
+                                    <li key={u._id}>
+                                        <button
+                                            onClick={() => handleUserClick(u._id)}
+                                            aria-pressed={selected}
+                                            className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left transition-colors ${selected ? 'bg-ink text-white' : 'hover:bg-sky'}`}>
+                                            <Avatar email={u.email} size="md" />
+                                            <span className='min-w-0 flex-grow truncate font-medium'>{u.email}</span>
+                                            <i className={`text-xl ${selected ? 'ri-checkbox-circle-fill text-saffron' : 'ri-checkbox-blank-circle-line text-line'}`} aria-hidden="true"></i>
+                                        </button>
+                                    </li>
+                                )
+                            })}
+                        </ul>
+
+                        {collabError && (
+                            <p role="alert" className='mt-4 text-sm text-red-700'>{collabError}</p>
+                        )}
+                        <div className='mt-6 flex justify-end gap-2'>
+                            <button onClick={closeCollabModal} className='btn-ghost'>Cancel</button>
+                            <button
+                                onClick={addCollaborators}
+                                disabled={isAdding || availableUsers.length === 0}
+                                className='btn-ink'>
+                                {isAdding ? 'Adding…' : selectedUserId.size > 1 ? `Add ${selectedUserId.size} people` : 'Add to project'}
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

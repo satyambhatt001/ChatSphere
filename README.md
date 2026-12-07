@@ -161,60 +161,29 @@ ChatSphere/
 
 ## Installation
 
-### Clone the Repository
+### Requirements
+
+* Node.js 20+
+* MongoDB (local or Atlas)
+* Redis
+* A Google Gemini API key (for the `@ai` assistant)
+
+### Setup
 
 ```bash
-git clone https://github.com/your-username/ChatSphere.git
+git clone https://github.com/satyambhatt001/ChatSphere.git
 cd ChatSphere
-```
-
-### Install Dependencies
-
-```bash
+cp .env.example .env   # then fill in your values
 npm install
 ```
 
-### Configure Environment Variables
-
-Create a `.env` file in the project root.
-
-```env
-PORT=5000
-
-MONGO_URI=your_mongodb_connection_string
-
-JWT_SECRET=your_jwt_secret_key
-
-CLIENT_URL=http://localhost:5173
-```
-
----
-
-## Running the Application
-
-### Development Mode
+### Run
 
 ```bash
-npm run dev
+npm run dev        # backend on :3000 and frontend on :5173
 ```
 
-### Start Backend Server
-
-```bash
-node server.js
-```
-
-### Build Frontend
-
-```bash
-npm run build
-```
-
-### Preview Production Build
-
-```bash
-npm run preview
-```
+On macOS you can also double-click `start-chatsphere.command`, which checks MongoDB/Redis, installs packages and starts everything.
 
 ---
 

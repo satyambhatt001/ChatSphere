@@ -1,38 +1,24 @@
-import React,{useContext,useEffect,useState} from "react";
-import {UserContext} from '../context/user.context'
+import React, { useContext, useEffect } from "react";
+import { UserContext } from '../context/user.context'
 import { useNavigate } from "react-router-dom";
 
-const UserAuth = ({children}) =>{
-    const {user}=useContext(UserContext)
-    const [loading,setLoading]=useState(true)
-    const token=localStorage.getItem('token')
-    const navigate=useNavigate()
+const UserAuth = ({ children }) => {
+    const { user } = useContext(UserContext)
+    const token = localStorage.getItem('token')
+    const navigate = useNavigate()
+    const isLoggedIn = Boolean(user && token)
 
-    
- 
-    useEffect(()=>{
-        if(user){
-            setLoading(false)
-        }
-    
-
-        if(!token){
+    useEffect(() => {
+        if (!isLoggedIn) {
             navigate('/login')
         }
+    }, [ isLoggedIn, navigate ])
 
-        if(!user){
-            navigate('/login')
-        }
-    },[])
-
-
-    if(loading){
+    if (!isLoggedIn) {
         return <div>Loading..</div>
     }
 
-    return(
-        <>{children}</>
-    )
+    return <>{children}</>
 }
 
 export default UserAuth
