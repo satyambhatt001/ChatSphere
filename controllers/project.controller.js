@@ -190,3 +190,84 @@ export const addUserByCode = async (req, res) => {
         res.status(400).json({ error: err.message });
     }
 }
+
+
+// ---------- Rename / delete / leave ----------
+const ownerIdOf = (project) => String(project.owner || project.users[ 0 ] || '');
+
+async function loadMemberProject(req, res) {
+    const { projectId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(projectId)) {
+        res.status(400).json({ error: 'Invalid projectId' });
+        return null;
+    }
+    const project = await projectModel.findOne({ _id: projectId, users: req.user._id });
+    if (!project) {
+        res.status(404).json({ error: 'Project not found' });
+        return null;
+    }
+    return project;
+}
+
+export const renameProject = async (req, res) => {
+    try {
+        const project = await loadMemberProject(req, res);
+        if (!project) return;
+        if (ownerIdOf(project) !== String(req.user._id)) {
+            return res.status(403).json({ error: 'Only the person who created this project can rename it.' });
+        }
+        const name = String(req.body.name || '').trim().toLowerCase();
+        if (name.length < 1 || name.length > 50) {
+            return res.status(400).json({ error: 'Enter a project name up to 50 characters.' });
+        }
+        if (name === project.name) return res.json({ project });
+        if (await projectModel.exists({ name, _id: { $ne: project._id } })) {
+            return res.status(409).json({ error: `The name “${name}” is taken. Try another.` });
+        }
+        project.name = name;
+        await project.save();
+        await project.populate('users', PUBLIC_FIELDS);
+        res.json({ project });
+    } catch (err) {
+        if (err.code === 11000) return res.status(409).json({ error: 'That project name is taken. Try another.' });
+        console.log(err);
+        res.status(400).json({ error: err.message });
+    }
+};
+
+export const deleteProject = async (req, res) => {
+    try {
+        const project = await loadMemberProject(req, res);
+        if (!project) return;
+        if (ownerIdOf(project) !== String(req.user._id)) {
+            return res.status(403).json({ error: 'Only the person who created this project can delete it. You can leave it instead.' });
+        }
+        await messageModel.deleteMany({ project: project._id });
+        await project.deleteOne();
+        res.json({ deleted: String(project._id) });
+    } catch (err) {
+        console.log(err);
+        res.status(400).json({ error: err.message });
+    }
+};
+
+export const leaveProject = async (req, res) => {
+    try {
+        const project = await loadMemberProject(req, res);
+        if (!project) return;
+        project.users = project.users.filter(id => String(id) !== String(req.user._id));
+        if (project.users.length === 0) {
+            await messageModel.deleteMany({ project: project._id });
+            await project.deleteOne();
+            return res.json({ left: String(project._id), deleted: true });
+        }
+        if (ownerIdOf(project) === String(req.user._id) || !project.owner) {
+            project.owner = project.users[ 0 ]; // hand the project to the next member
+        }
+        await project.save();
+        res.json({ left: String(project._id) });
+    } catch (err) {
+        console.log(err);
+        res.status(400).json({ error: err.message });
+    }
+};

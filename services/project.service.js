@@ -17,7 +17,8 @@ export const createProject = async ({
     try {
         project = await projectModel.create({
             name,
-            users: [ userId ]
+            users: [ userId ],
+            owner: userId
         });
     } catch (error) {
         if (error.code === 11000) {

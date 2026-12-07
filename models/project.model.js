@@ -14,6 +14,11 @@ const projectSchema = new mongoose.Schema({
             ref:'user'
         }
     ],
+    // Who created the project (older projects: the first member)
+    owner: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'user'
+    },
     fileTree:{
         type: Object,
         default:{}

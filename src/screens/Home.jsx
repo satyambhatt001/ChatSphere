@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import AppHeader from '../components/AppHeader'
 import { AvatarStack } from '../components/Avatar'
 import { apiErrorMessage } from '../utils/apiError'
+import ProjectMenu from '../components/ProjectMenu'
 
 const Home = () => {
 
@@ -16,6 +17,51 @@ const Home = () => {
     const [ createError, setCreateError ] = useState('')
     const [ isCreating, setIsCreating ] = useState(false)
     const nameInputRef = useRef(null)
+
+    // Rename / delete / leave dialogs: { type, project }
+    const [ dialog, setDialog ] = useState(null)
+    const [ renameValue, setRenameValue ] = useState('')
+    const [ dialogError, setDialogError ] = useState('')
+    const [ isDialogBusy, setIsDialogBusy ] = useState(false)
+
+    const ownerIdOf = (p) => String(p.owner || p.users?.[ 0 ]?._id || p.users?.[ 0 ] || '')
+    const isOwner = (p) => ownerIdOf(p) === String(user?._id)
+
+    function openDialog(type, p) {
+        setDialog({ type, project: p })
+        setRenameValue(p.name)
+        setDialogError('')
+    }
+
+    function closeDialog() {
+        if (isDialogBusy) return
+        setDialog(null)
+        setDialogError('')
+    }
+
+    async function confirmDialog(e) {
+        e?.preventDefault()
+        const { type, project: p } = dialog
+        setDialogError('')
+        setIsDialogBusy(true)
+        try {
+            if (type === 'rename') {
+                const res = await axios.patch(`/projects/${p._id}`, { name: renameValue })
+                setProject(prev => prev.map(x => x._id === p._id ? { ...x, name: res.data.project.name } : x))
+            } else if (type === 'delete') {
+                await axios.delete(`/projects/${p._id}`)
+                setProject(prev => prev.filter(x => x._id !== p._id))
+            } else if (type === 'leave') {
+                await axios.post(`/projects/${p._id}/leave`)
+                setProject(prev => prev.filter(x => x._id !== p._id))
+            }
+            setDialog(null)
+        } catch (err) {
+            setDialogError(apiErrorMessage(err))
+        } finally {
+            setIsDialogBusy(false)
+        }
+    }
 
     const navigate = useNavigate()
 
@@ -44,7 +90,7 @@ const Home = () => {
         })
             .then((res) => {
                 // Show the new project right away
-                setProject((prev) => [ { ...res.data, users: [ user ] }, ...prev ])
+                setProject((prev) => [ { ...res.data, owner: user._id, users: [ user ] }, ...prev ])
                 closeModal()
             })
             .catch((error) => {
@@ -70,11 +116,12 @@ const Home = () => {
     }, [])
 
     useEffect(() => {
-        if (!isModalOpen) return
-        const onKey = (e) => { if (e.key === 'Escape') closeModal() }
+        if (!isModalOpen && !dialog) return
+        const onKey = (e) => { if (e.key === 'Escape') { closeModal(); closeDialog() } }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
-    }, [ isModalOpen ])
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ isModalOpen, dialog ])
 
     return (
         <div className="min-h-screen">
@@ -105,21 +152,28 @@ const Home = () => {
                 ) : (
                     <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         {project.map((p) => (
-                            <li key={p._id}>
+                            <li key={p._id} className="relative">
                                 <button
                                     onClick={() => navigate(`/project`, { state: { project: p } })}
-                                    className="group flex h-full w-full flex-col rounded-2xl border border-line bg-paper p-5 text-left transition-colors hover:border-ink">
-                                    <div className="flex items-start justify-between gap-3">
+                                    className="group flex h-full w-full flex-col rounded-2xl border border-line bg-paper p-5 pr-14 text-left transition-colors hover:border-ink">
+                                    <div className="flex items-start gap-3">
                                         <h2 className="truncate text-xl font-bold">{p.name}</h2>
-                                        <i className="ri-arrow-right-up-line text-lg text-mist transition-colors group-hover:text-ink" aria-hidden="true"></i>
                                     </div>
-                                    <div className="mt-8 flex items-center gap-3">
+                                    <p className="mt-1 text-xs text-mist">{isOwner(p) ? 'Created by you' : 'Shared with you'}</p>
+                                    <div className="mt-6 flex items-center gap-3">
                                         <AvatarStack users={(p.users || []).filter(u => u && typeof u === 'object')} />
                                         <span className="text-sm text-mist">
                                             {p.users.length} {p.users.length === 1 ? 'member' : 'members'}
                                         </span>
                                     </div>
                                 </button>
+                                <ProjectMenu
+                                    projectName={p.name}
+                                    isOwner={isOwner(p)}
+                                    onRename={() => openDialog('rename', p)}
+                                    onDelete={() => openDialog('delete', p)}
+                                    onLeave={() => openDialog('leave', p)}
+                                />
                             </li>
                         ))}
                     </ul>
@@ -157,6 +211,46 @@ const Home = () => {
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+            {dialog && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs" onClick={closeDialog}>
+                    <div role="dialog" aria-modal="true" aria-labelledby="project-dialog-title"
+                        className="w-full max-w-md rounded-3xl bg-paper p-7" onClick={(e) => e.stopPropagation()}>
+                        {dialog.type === 'rename' ? (
+                            <form onSubmit={confirmDialog}>
+                                <h2 id="project-dialog-title" className="text-2xl font-bold">Rename project</h2>
+                                <p className="mt-1 text-sm text-mist">Everyone in the project sees the new name.</p>
+                                <label className="label mt-6" htmlFor="rename-input">Project name</label>
+                                <input id="rename-input" autoFocus value={renameValue} maxLength={50}
+                                    onChange={(e) => setRenameValue(e.target.value)} className="field" />
+                                {dialogError && <p role="alert" className="mt-2 text-sm text-red-700">{dialogError}</p>}
+                                <div className="mt-6 flex justify-end gap-2">
+                                    <button type="button" className="btn-ghost" onClick={closeDialog}>Cancel</button>
+                                    <button type="submit" disabled={isDialogBusy || !renameValue.trim() || renameValue.trim().toLowerCase() === dialog.project.name}
+                                        className="btn-ink">{isDialogBusy ? 'Saving…' : 'Save name'}</button>
+                                </div>
+                            </form>
+                        ) : (
+                            <div>
+                                <h2 id="project-dialog-title" className="text-2xl font-bold">
+                                    {dialog.type === 'delete' ? `Delete “${dialog.project.name}”?` : `Leave “${dialog.project.name}”?`}
+                                </h2>
+                                <p className="mt-2 text-mist">
+                                    {dialog.type === 'delete'
+                                        ? 'The project, its chat and its files are deleted for everyone. This can’t be undone.'
+                                        : 'It disappears from your Projects. Someone in the project can add you back later.'}
+                                </p>
+                                {dialogError && <p role="alert" className="mt-3 text-sm text-red-700">{dialogError}</p>}
+                                <div className="mt-6 flex justify-end gap-2">
+                                    <button type="button" className="btn-ghost" onClick={closeDialog} autoFocus>Cancel</button>
+                                    <button onClick={confirmDialog} disabled={isDialogBusy} className="btn bg-red-600 text-white hover:bg-red-700">
+                                        {isDialogBusy ? 'Working…' : dialog.type === 'delete' ? 'Delete project' : 'Leave project'}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}

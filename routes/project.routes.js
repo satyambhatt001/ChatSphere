@@ -22,6 +22,10 @@ router.put(
 
 router.get("/all", authMiddleware.authUser, projectController.getAllProject);
 
+router.patch("/:projectId", authMiddleware.authUser, projectController.renameProject);
+router.delete("/:projectId", authMiddleware.authUser, projectController.deleteProject);
+router.post("/:projectId/leave", authMiddleware.authUser, projectController.leaveProject);
+
 router.put(
   "/add-user",
   authMiddleware.authUser,
