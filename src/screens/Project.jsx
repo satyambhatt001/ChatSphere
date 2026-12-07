@@ -322,7 +322,11 @@ const ProjectView = ({ location }) => {
         }).catch(err => console.log(err))
 
         refreshProject().then(p => {
-            setFileTree(p?.fileTree || {})
+            const tree = p?.fileTree || {}
+            setFileTree(tree)
+            // Open the first file so the editor isn't empty
+            const first = Object.keys(tree).find(f => !f.endsWith('package-lock.json')) || Object.keys(tree)[ 0 ]
+            if (first) openFile(first)
         }).catch(err => console.log(err))
 
         // Your chat contacts, for quick picking in "Add collaborators"
@@ -654,13 +658,21 @@ const ProjectView = ({ location }) => {
 
                 {iframeUrl && webContainer && (
                     <div className="flex h-full w-[400px] shrink-0 flex-col border-l border-line bg-paper">
-                        <div className="flex items-center gap-2 border-b border-line p-2">
-                            <i className="ri-global-line pl-1 text-mist" aria-hidden="true"></i>
+                        <div className="flex items-center gap-1 border-b border-line p-2">
+                            <i className="ri-global-line pl-1 pr-1 text-mist" aria-hidden="true"></i>
                             <input type="text"
                                 aria-label="Preview address"
                                 onChange={(e) => setIframeUrl(e.target.value)}
                                 value={iframeUrl}
                                 className="min-w-0 flex-grow rounded-lg bg-sky px-3 py-1.5 font-mono text-xs outline-none focus:ring-1 focus:ring-ink" />
+                            <a href={iframeUrl} target="_blank" rel="noopener noreferrer"
+                                className="rounded-lg p-1.5 text-mist hover:bg-sky hover:text-ink" title="Open preview in a new tab" aria-label="Open preview in a new tab">
+                                <i className="ri-external-link-line" aria-hidden="true"></i>
+                            </a>
+                            <button onClick={() => setIframeUrl(null)}
+                                className="rounded-lg p-1.5 text-mist hover:bg-sky hover:text-ink" title="Close preview" aria-label="Close preview">
+                                <i className="ri-close-line" aria-hidden="true"></i>
+                            </button>
                         </div>
                         <iframe src={iframeUrl} title="App preview" className="h-full w-full"></iframe>
                     </div>

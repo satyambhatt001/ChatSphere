@@ -97,21 +97,24 @@ const SYSTEM_INSTRUCTION = `You are an expert in MERN and Development. You have 
 // Main model, then a lighter backup for when Google says the main one is overloaded
 const PRIMARY_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
-const REQUEST_TIMEOUT_MS = 30000;
+// Writing code takes much longer than answering a question
+const CODE_TIMEOUT_MS = 120000;
+const CHAT_TIMEOUT_MS = 30000;
 
 const models = new Map();
-function modelFor(name) {
-  if (!models.has(name)) {
-    models.set(name, genAI.getGenerativeModel({
+function modelFor(name, timeout) {
+  const key = `${name}:${timeout}`;
+  if (!models.has(key)) {
+    models.set(key, genAI.getGenerativeModel({
       model: name,
       generationConfig: {
         responseMimeType: "application/json",
         temperature: 0.4,
       },
       systemInstruction: SYSTEM_INSTRUCTION,
-    }, { timeout: REQUEST_TIMEOUT_MS }));
+    }, { timeout }));
   }
-  return models.get(name);
+  return models.get(key);
 }
 
 const statusOf = (err) => {
@@ -130,12 +133,14 @@ async function generate(prompt, { fast = false } = {}) {
   for (let i = 0; i < plan.length; i++) {
     try {
       const started = Date.now();
-      const result = await modelFor(plan[ i ]).generateContent(prompt);
+      const result = await modelFor(plan[ i ], fast ? CHAT_TIMEOUT_MS : CODE_TIMEOUT_MS).generateContent(prompt);
       console.log(`AI: ${plan[ i ]} answered in ${((Date.now() - started) / 1000).toFixed(1)}s`);
       return result.response.text();
     } catch (err) {
       lastErr = err;
       if (!isBusy(err)) throw err; // wrong key, bad request, etc.: don't retry
+      const timedOut = /timed? ?out|aborted/i.test(String(err?.message));
+      if (timedOut && i === 0 && plan.length > 2) i++; // don't wait a second full timeout on the same model
       console.log(`AI: ${plan[ i ]} busy (${statusOf(err) || "timeout"}), ${i + 1 < plan.length ? "trying again" : "giving up"}`);
       if (i === 0) await sleep(1500);
     }
@@ -146,7 +151,7 @@ async function generate(prompt, { fast = false } = {}) {
 // Short, readable reason for the chat when the AI can't answer
 export function friendlyAiError(err) {
   if (!process.env.GOOGLE_AI_KEY) {
-    return "The AI assistant is not set up yet. Add GOOGLE_AI_KEY to the .env file and restart the server.";
+    return "The AI assistant is not set up yet. Add `GOOGLE_AI_KEY` to the `.env` file and restart the server.";
   }
   const status = statusOf(err);
   if (status === 429) return "The AI has hit its free usage limit for now. Please try again in a minute.";
@@ -154,7 +159,7 @@ export function friendlyAiError(err) {
     return "Google’s AI is very busy right now and didn’t answer in time. Please try again in a minute.";
   }
   if (status === 400 || status === 401 || status === 403) {
-    return "The AI key was rejected. Check GOOGLE_AI_KEY in the .env file.";
+    return "The AI key was rejected. Check `GOOGLE_AI_KEY` in the `.env` file.";
   }
   return `Sorry, the AI request failed: ${err?.message || "unknown error"}`;
 }

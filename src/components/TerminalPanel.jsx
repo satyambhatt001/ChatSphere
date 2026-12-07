@@ -5,16 +5,25 @@ import React, { useEffect, useRef } from 'react'
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
 
 export function appendOutput(lines, chunk, max = 600) {
-    const text = String(chunk).replace(ANSI, '')
+    // Terminals end lines with \r\n; a lone \r means "redraw this line" (spinners, progress)
+    const text = String(chunk)
+        .replace(/\u001b\[1?G/g, '\r') // "move to start of line" = redraw
+        .replace(ANSI, '')
+        .replace(/\r\n/g, '\n')
     const next = lines.length ? [ ...lines ] : [ '' ]
-    const pieces = text.split('\n')
-    pieces.forEach((piece, i) => {
+    text.split('\n').forEach((piece, i) => {
         if (i > 0) next.push('')
-        const redraw = piece.split('\r')
-        const last = redraw[ redraw.length - 1 ]
-        next[ next.length - 1 ] = redraw.length > 1 ? last : next[ next.length - 1 ] + last
+        const redraws = piece.split('\r')
+        if (redraws.length === 1) {
+            next[ next.length - 1 ] += piece
+        } else {
+            // the line was redrawn: keep what was drawn last (empty if it was cleared)
+            next[ next.length - 1 ] = redraws[ redraws.length - 1 ]
+        }
     })
-    return next.length > max ? next.slice(next.length - max) : next
+    // Drop runs of empty lines left behind by spinners
+    const tidy = next.filter((l, i) => !(l.trim() === '' && i > 0 && next[ i - 1 ].trim() === '' && i < next.length - 1))
+    return tidy.length > max ? tidy.slice(tidy.length - max) : tidy
 }
 
 const TerminalPanel = ({ lines, isOpen, onToggle, onClear, status }) => {
