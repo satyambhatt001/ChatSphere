@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import axios from '../config/axios'
 import { UserContext } from '../context/user.context'
 import AppHeader, { useCopy } from '../components/AppHeader'
@@ -8,8 +8,8 @@ import { PasswordField, ErrorNote } from '../components/AuthFields'
 import { apiErrorMessage } from '../utils/apiError'
 import { downloadBlob } from '../utils/csv'
 
-const Section = ({ title, description, children, tone = 'default' }) => (
-    <section className={`rounded-3xl border bg-paper p-6 sm:p-8 ${tone === 'danger' ? 'border-red-200' : 'border-line'}`}>
+const Section = ({ id, title, description, children, tone = 'default' }) => (
+    <section id={id} className={`scroll-mt-6 rounded-3xl border bg-paper p-6 sm:p-8 ${tone === 'danger' ? 'border-red-200' : 'border-line'}`}>
         <h2 className={`text-xl font-bold ${tone === 'danger' ? 'text-red-700' : ''}`}>{title}</h2>
         {description && <p className="mt-1 text-sm text-mist">{description}</p>}
         <div className="mt-6">{children}</div>
@@ -21,6 +21,7 @@ const Saved = ({ children }) => children ? <p role="status" className="text-sm t
 const Account = () => {
     const { user, setUser } = useContext(UserContext)
     const navigate = useNavigate()
+    const location = useLocation()
     const [ copied, copy ] = useCopy()
 
     // Profile
@@ -41,6 +42,17 @@ const Account = () => {
     const [ deletePassword, setDeletePassword ] = useState('')
     const [ deleteConfirm, setDeleteConfirm ] = useState('')
     const [ deleteState, setDeleteState ] = useState({ error: '', busy: false })
+
+    // Opened from the menu: jump to the right section
+    useEffect(() => {
+        const id = location.hash.replace('#', '')
+        if (!id) return
+        if (id === 'delete') setIsDeleteOpen(true)
+        setTimeout(() => {
+            document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            document.querySelector(`#${id} input`)?.focus({ preventScroll: true })
+        }, 50)
+    }, [ location.hash ])
 
     function saveName(e) {
         e.preventDefault()
@@ -128,7 +140,7 @@ const Account = () => {
                     </form>
                 </Section>
 
-                <Section title="Password">
+                <Section id="password" title="Password">
                     <form onSubmit={savePassword} className="space-y-4">
                         <PasswordField id="current-password" label="Current password" value={currentPassword} onChange={setCurrentPassword} />
                         <PasswordField id="new-password" label="New password" value={newPassword} onChange={setNewPassword} isNew />
@@ -148,7 +160,7 @@ const Account = () => {
                     {exportState.error && <p role="alert" className="mt-3 text-sm text-red-700">{exportState.error}</p>}
                 </Section>
 
-                <Section title="Delete account" tone="danger"
+                <Section id="delete" title="Delete account" tone="danger"
                     description="This permanently deletes your account and your 1-to-1 chats (for both people). You’ll leave your projects; projects with no one left are deleted. This can’t be undone.">
                     {!isDeleteOpen ? (
                         <button onClick={() => setIsDeleteOpen(true)} className="btn border border-red-300 bg-paper text-red-700 hover:bg-red-50">
