@@ -6,6 +6,7 @@ import { connectUserSocket, disconnectUserSocket, getUserSocket } from '../confi
 import AppHeader, { useCopy } from '../components/AppHeader'
 import Avatar from '../components/Avatar'
 import { apiErrorMessage } from '../utils/apiError'
+import { downloadMessages, safeFileName } from '../utils/csv'
 
 import { labelOf, firstNameOf } from '../utils/people'
 
@@ -364,6 +365,14 @@ const Chats = () => {
                                         <span className="ml-2 font-mono">{activeChat.other.userCode}</span>
                                     </p>
                                 </div>
+                                <button
+                                    onClick={() => downloadMessages(`chat-with-${safeFileName(labelOf(activeChat.other))}.csv`, messages)}
+                                    disabled={messages.length === 0}
+                                    className="btn-ghost ml-auto border border-line px-3 py-2"
+                                    title="Download this chat as a CSV file">
+                                    <i className="ri-file-download-line" aria-hidden="true"></i>
+                                    <span className="hidden sm:inline">Download CSV</span>
+                                </button>
                             </header>
 
                             <div ref={messageBox} className="message-box flex min-h-0 flex-grow flex-col gap-3 overflow-y-auto px-4 py-5 sm:px-8">

@@ -57,38 +57,29 @@ export const register = handle(async (req, res) => {
     res.status(202).json(describeChallenge(challenge));
 });
 
-// Step 1 of log-in: check the password, then send a code to the account's email
+// Log-in: email + password (the email was confirmed with a code at sign-up)
 export const login = handle(async (req, res) => {
     const email = readEmail(req.body.email);
     const user = await userModel.findOne({ email }).select('+password');
     const passwordOk = user && await user.isValidPassword(String(req.body.password || ''));
     if (!passwordOk) throw new OtpError('Wrong email or password.', 401);
-
-    const challenge = await createChallenge({ purpose: 'login', destination: email, user: user._id });
-    res.status(202).json(describeChallenge(challenge));
+    res.status(200).json(await signIn(user));
 });
 
-// Step 2 of sign-up and log-in: confirm the code
+// Step 2 of sign-up: confirm the code
 export const verify = handle(async (req, res) => {
     const challenge = await loadChallenge(req.body.challengeId);
-    if (challenge.purpose === 'reset') throw new OtpError('Use the password reset screen for this code.');
+    if (challenge.purpose !== 'signup') throw new OtpError('This code isn’t for creating an account.');
     await checkChallengeCode(challenge, req.body.code);
 
-    const verifiedFlag = 'emailVerified';
-    let user;
-    if (challenge.purpose === 'signup') {
-        const { passwordHash, ...details } = challenge.payload;
-        user = await userModel.create({ ...details, password: passwordHash, [ verifiedFlag ]: true });
-    } else {
-        user = await userModel.findById(challenge.user);
-        if (!user) throw new OtpError('This account no longer exists.', 404);
-        if (!user[ verifiedFlag ]) {
-            user[ verifiedFlag ] = true;
-            await user.save();
-        }
+    const { passwordHash, ...details } = challenge.payload;
+    if (await userModel.exists({ email: details.email })) {
+        await challenge.deleteOne();
+        throw new OtpError('There’s already an account with this email. Log in instead.', 409);
     }
+    const user = await userModel.create({ ...details, password: passwordHash, emailVerified: true });
     await challenge.deleteOne();
-    res.status(200).json(await signIn(user));
+    res.status(201).json(await signIn(user));
 });
 
 export const resend = handle(async (req, res) => {

@@ -3,56 +3,35 @@ import { Link, useNavigate } from 'react-router-dom'
 import axios from '../config/axios'
 import { UserContext } from '../context/user.context'
 import AuthLayout from '../components/AuthLayout'
-import CodeStep from '../components/CodeStep'
 import { EmailField, PasswordField, ErrorNote } from '../components/AuthFields'
 import { apiErrorMessage } from '../utils/apiError'
-
-const linkClass = 'font-semibold text-ink underline decoration-saffron decoration-2 underline-offset-4 hover:text-saffron-deep'
 
 const Login = () => {
     const [ email, setEmail ] = useState('')
     const [ password, setPassword ] = useState('')
     const [ error, setError ] = useState('')
     const [ isSubmitting, setIsSubmitting ] = useState(false)
-    const [ challenge, setChallenge ] = useState(null)
 
     const { setUser } = useContext(UserContext)
     const navigate = useNavigate()
 
-    function submitDetails(e) {
+    function submitHandler(e) {
         e.preventDefault()
         setError('')
         setIsSubmitting(true)
         axios.post('/auth/login', { email, password })
-            .then(res => setChallenge(res.data))
+            .then(res => {
+                localStorage.setItem('token', res.data.token)
+                setUser(res.data.user)
+                navigate('/')
+            })
             .catch(err => setError(apiErrorMessage(err)))
             .finally(() => setIsSubmitting(false))
     }
 
-    async function verify(code) {
-        const res = await axios.post('/auth/verify', { challengeId: challenge.challengeId, code })
-        localStorage.setItem('token', res.data.token)
-        setUser(res.data.user)
-        navigate('/')
-    }
-
-    if (challenge) {
-        return (
-            <AuthLayout title="Enter your code" subtitle="This keeps your account safe even if someone knows your password.">
-                <CodeStep
-                    challenge={challenge}
-                    setChallenge={setChallenge}
-                    onSubmit={verify}
-                    onBack={() => { setChallenge(null); setPassword('') }}
-                    submitLabel="Log in"
-                />
-            </AuthLayout>
-        )
-    }
-
     return (
         <AuthLayout title="Log in" subtitle="Pick up where your team left off.">
-            <form onSubmit={submitDetails} className="space-y-5" noValidate>
+            <form onSubmit={submitHandler} className="space-y-5" noValidate>
                 <EmailField value={email} onChange={setEmail} />
                 <PasswordField value={password} onChange={setPassword} />
                 <div className="-mt-2 text-right">
@@ -62,13 +41,13 @@ const Login = () => {
                 <ErrorNote>{error}</ErrorNote>
 
                 <button type="submit" disabled={isSubmitting || !email || !password} className="btn-ink w-full py-3 text-base">
-                    {isSubmitting ? 'Sending code…' : 'Continue'}
+                    {isSubmitting ? 'Logging in…' : 'Log in'}
                 </button>
-                <p className="text-center text-xs text-mist">We’ll email you a one-time code to confirm it’s you.</p>
             </form>
 
             <p className="mt-8 text-sm text-mist">
-                New to ChatSphere? <Link to="/register" className={linkClass}>Create an account</Link>
+                New to ChatSphere?{' '}
+                <Link to="/register" className="font-semibold text-ink underline decoration-saffron decoration-2 underline-offset-4 hover:text-saffron-deep">Create an account</Link>
             </p>
         </AuthLayout>
     )

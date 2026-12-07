@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
 
-// One pending code check: sign-up, log-in or password reset
+// One pending code check: sign-up or password reset
 const otpChallengeSchema = new mongoose.Schema({
-    purpose: { type: String, enum: [ 'signup', 'login', 'reset' ], required: true },
+    purpose: { type: String, enum: [ 'signup', 'reset' ], required: true },
     channel: { type: String, enum: [ 'email' ], default: 'email' },
     destination: { type: String, required: true }, // email address
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'user' }, // missing for sign-up (and for unknown accounts on reset)

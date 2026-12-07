@@ -72,7 +72,11 @@ const AppHeader = ({ badge = 0 }) => {
                             <span className="sr-only" aria-live="polite">{copied ? 'Copied' : ''}</span>
                         </button>
                     )}
-                    <Avatar name={user?.name || user?.email} size="sm" />
+                    <NavLink to="/account" title="Account settings"
+                        className={({ isActive }) => `flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 text-sm font-semibold transition-colors ${isActive ? 'bg-ink text-white' : 'text-ink hover:bg-sky'}`}>
+                        <Avatar name={user?.name || user?.email} size="sm" />
+                        <span className="hidden md:inline">Account</span>
+                    </NavLink>
                     <button onClick={logout} className="btn-ghost px-3" aria-label="Log out" title="Log out">
                         <i className="ri-logout-box-r-line" aria-hidden="true"></i>
                         <span className="hidden md:inline">Log out</span>

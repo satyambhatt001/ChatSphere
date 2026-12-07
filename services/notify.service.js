@@ -21,7 +21,6 @@ function getTransporter() {
 
 const PURPOSE_TEXT = {
     signup: 'finish creating your ChatSphere account',
-    login: 'log in to ChatSphere',
     reset: 'reset your ChatSphere password',
 };
 

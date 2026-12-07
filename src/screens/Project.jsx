@@ -11,6 +11,7 @@ import { languageFor } from '../config/monaco'
 import TerminalPanel, { appendOutput } from '../components/TerminalPanel'
 
 import { labelOf, firstNameOf } from '../utils/people'
+import { downloadMessages, safeFileName } from '../utils/csv'
 
 
 
@@ -450,6 +451,13 @@ const ProjectView = ({ location }) => {
                     </div>
                     <button onClick={() => setIsSidePanelOpen(true)} aria-label="Show collaborators" className='hidden sm:block'>
                         <AvatarStack users={(project.users || []).filter(u => u && typeof u === 'object')} max={3} onlineIds={onlineIds} />
+                    </button>
+                    <button
+                        onClick={() => downloadMessages(`project-${safeFileName(project.name)}-chat.csv`, messages)}
+                        disabled={messages.length === 0}
+                        className='rounded-lg p-2 text-white/70 hover:bg-white/10 hover:text-white disabled:opacity-40'
+                        aria-label="Download this chat as a CSV file" title="Download chat as CSV">
+                        <i className="ri-file-download-line text-lg" aria-hidden="true"></i>
                     </button>
                     <button onClick={() => setIsModalOpen(true)} className='btn bg-saffron px-3 py-2 text-ink hover:bg-white' aria-label="Add collaborators">
                         <i className="ri-user-add-line" aria-hidden="true"></i>

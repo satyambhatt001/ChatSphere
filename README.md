@@ -190,7 +190,7 @@ On macOS you can also double-click `start-chatsphere.command`, which checks Mong
 ## Accounts and sign-in
 
 * Sign up and log in with your **email and password**.
-* Every sign-up, log-in and password reset is confirmed with a **6-digit one-time code** sent by email.
+* Creating an account and resetting a password are confirmed with a **6-digit one-time code** sent by email.
 * Codes expire after 10 minutes, allow 5 wrong tries, can be resent every 30 seconds, and are stored only as hashes.
 * Email is sent over SMTP (e.g. Gmail with an app password). Until SMTP is set in `.env`, codes are printed in the server terminal.
 * Every account gets a public ChatSphere ID (e.g. `CS-7K4Q9P`) that others enter to send a chat request.
@@ -200,8 +200,8 @@ On macOS you can also double-click `start-chatsphere.command`, which checks Mong
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/auth/register` | `{ name, email, password }` → emails a code |
-| POST | `/auth/login` | `{ email, password }` → emails a code |
-| POST | `/auth/verify` | `{ challengeId, code }` → `{ user, token }` |
+| POST | `/auth/login` | `{ email, password }` → `{ user, token }` |
+| POST | `/auth/verify` | `{ challengeId, code }` → creates the account, returns `{ user, token }` |
 | POST | `/auth/resend` | `{ challengeId }` |
 | POST | `/auth/forgot` | `{ email }` → emails a reset code |
 | POST | `/auth/reset` | `{ challengeId, code, password }` → `{ user, token }` |
