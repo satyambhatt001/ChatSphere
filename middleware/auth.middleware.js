@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import redisClient from '../services/redis.service.js';
+import { isTokenRevoked } from '../models/revokedToken.model.js';
 import userModel from '../models/user.model.js';
 
 
@@ -10,7 +10,7 @@ export const authUser = async (req,res,next) =>{
         if(!token) {
             return res.status(401).send({error: 'Unuthorized User'})
         }
-        const isBlackListed= await redisClient.get(token);
+        const isBlackListed= await isTokenRevoked(token);
         
         if(isBlackListed){
             res.cookie('token','');

@@ -7,6 +7,8 @@ import Markdown from 'markdown-to-jsx'
 import { getWebContainer } from '../config/webContainer'
 import Avatar, { AvatarStack } from '../components/Avatar'
 import Editor from '@monaco-editor/react'
+import hljs from 'highlight.js/lib/common'
+import 'highlight.js/styles/nord.css'
 import { languageFor } from '../config/monaco'
 import TerminalPanel, { appendOutput } from '../components/TerminalPanel'
 import KebabMenu from '../components/KebabMenu'
@@ -20,8 +22,8 @@ function SyntaxHighlightedCode(props) {
     const ref = useRef(null)
 
     React.useEffect(() => {
-        if (ref.current && props.className?.includes('lang-') && window.hljs) {
-            window.hljs.highlightElement(ref.current)
+        if (ref.current && props.className?.includes('lang-')) {
+            hljs.highlightElement(ref.current)
 
             // hljs won't reprocess the element unless this attribute is removed
             ref.current.removeAttribute('data-highlighted')

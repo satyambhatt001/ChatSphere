@@ -2,7 +2,7 @@
 
 import 'dotenv/config';
 import http from 'http';
-import app from './app.js';
+import app, { corsOrigin } from './app.js';
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
@@ -27,7 +27,7 @@ async function broadcastPresence(io, roomId) {
 }
 const io = new Server(server, {
     cors: {
-        origin: '*'
+        origin: corsOrigin
     }
 });
 setIO(io);

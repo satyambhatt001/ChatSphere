@@ -5,7 +5,8 @@ import directMessageModel from "../models/directMessage.model.js";
 import otpChallengeModel from "../models/otpChallenge.model.js";
 import { toCsv, messageText, senderLabel } from "../services/csv.js";
 import userModel from "../models/user.model.js";
-import redisClient from "../services/redis.service.js";
+import { revokeToken } from "../models/revokedToken.model.js";
+import jwt from "jsonwebtoken";
 
 
 export const profileController = async (req, res) => {
@@ -22,7 +23,7 @@ export const profileController = async (req, res) => {
 export const logoutController = async (req, res) => {
   try {
     const token = req.cookies.token || req.headers.authorization.split(" ")[1];
-    redisClient.set(token, "logout", "EX", 60 * 60 * 24);
+    await revokeToken(token, jwt.decode(token)?.exp);
 
     res.status(200).json({
       message: "Logged out Successfully",
@@ -142,7 +143,7 @@ export const deleteAccount = async (req, res) => {
 
     // End this session
     const token = req.headers.authorization?.split(" ")[ 1 ];
-    if (token) redisClient.set(token, "logout", "EX", 60 * 60 * 24);
+    if (token) await revokeToken(token, jwt.decode(token)?.exp);
 
     res.json({ message: "Your account has been deleted." });
   } catch (err) {

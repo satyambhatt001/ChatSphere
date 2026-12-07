@@ -165,7 +165,6 @@ ChatSphere/
 
 * Node.js 20+
 * MongoDB (local or Atlas)
-* Redis
 * A Google Gemini API key (for the `@ai` assistant)
 
 ### Setup
@@ -177,13 +176,17 @@ cp .env.example .env   # then fill in your values
 npm install
 ```
 
+### Deploy for free
+
+See [DEPLOY.md](DEPLOY.md): Vercel (frontend) + Render (backend) + MongoDB Atlas + Brevo, all on free plans.
+
 ### Run
 
 ```bash
 npm run dev        # backend on :3000 and frontend on :5173
 ```
 
-On macOS you can also double-click `start-chatsphere.command`, which checks MongoDB/Redis, installs packages and starts everything.
+On macOS you can also double-click `start-chatsphere.command`, which checks MongoDB, installs packages and starts everything.
 
 ---
 

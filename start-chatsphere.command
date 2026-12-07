@@ -38,12 +38,6 @@ if [[ "$MONGODB_URI" == *"127.0.0.1"* || "$MONGODB_URI" == *"localhost"* ]]; the
   port_open 27017 && echo "MongoDB is running." || echo "WARNING: MongoDB not reachable - login/register will fail. (Or put a MongoDB Atlas URI in .env)"
 fi
 
-# 4. Redis
-if [[ "$REDIS_HOST" == "127.0.0.1" || "$REDIS_HOST" == "localhost" ]]; then
-  port_open "${REDIS_PORT:-6379}" || offer_brew "Redis" "redis"
-  port_open "${REDIS_PORT:-6379}" && echo "Redis is running." || echo "WARNING: Redis not reachable - logged-in pages will hang."
-fi
-
 [ -z "$GOOGLE_AI_KEY" ] && echo "NOTE: GOOGLE_AI_KEY is empty in .env - the @ai assistant won't answer until you add one."
 
 # 5. Packages
