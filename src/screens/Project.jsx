@@ -4,9 +4,13 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import axios from '../config/axios'
 import { initializeSocket, receiveMessage, sendMessage, getSocket, disconnectSocket } from '../config/socket'
 import Markdown from 'markdown-to-jsx'
-import hljs from 'highlight.js';
 import { getWebContainer } from '../config/webContainer'
 import Avatar, { AvatarStack } from '../components/Avatar'
+import Editor from '@monaco-editor/react'
+import { languageFor } from '../config/monaco'
+import TerminalPanel, { appendOutput } from '../components/TerminalPanel'
+
+const nameOf = (email = '') => email.split('@')[ 0 ]
 
 
 
@@ -70,6 +74,15 @@ const ProjectView = ({ location }) => {
     const [ iframeUrl, setIframeUrl ] = useState(null)
 
     const [ runProcess, setRunProcess ] = useState(null)
+
+    const [ onlineIds, setOnlineIds ] = useState(new Set())
+    const [ typingUsers, setTypingUsers ] = useState({}) // userId -> email
+    const [ aiThinking, setAiThinking ] = useState(false)
+    const [ terminalLines, setTerminalLines ] = useState([])
+    const [ isTerminalOpen, setIsTerminalOpen ] = useState(false)
+    const typingState = useRef({ active: false, timer: null })
+    const saveTimer = useRef(null)
+    const serverReadyBound = useRef(false)
 
     const handleUserClick = (id) => {
         setSelectedUserId(prevSelectedUserId => {
@@ -139,9 +152,34 @@ const ProjectView = ({ location }) => {
         setMessages(prev => (msg._id && prev.some(m => m._id === msg._id)) ? prev : [ ...prev, msg ])
     }
 
+    function stopTyping() {
+        const t = typingState.current
+        clearTimeout(t.timer)
+        if (t.active) {
+            sendMessage('typing', { isTyping: false })
+            t.active = false
+        }
+    }
+
+    function notifyTyping() {
+        const t = typingState.current
+        if (!t.active) {
+            sendMessage('typing', { isTyping: true })
+            t.active = true
+        }
+        clearTimeout(t.timer)
+        t.timer = setTimeout(stopTyping, 2000)
+    }
+
+    function openFile(file) {
+        setCurrentFile(file)
+        setOpenFiles(prev => prev.includes(file) ? prev : [ ...prev, file ])
+    }
+
     const send = () => {
         const text = message.trim()
         if (!text) return
+        stopTyping()
 
         sendMessage('project-message', { message: text })
         // Show our own message immediately (the server sends it to everyone else)
@@ -163,13 +201,24 @@ const ProjectView = ({ location }) => {
                 className='ai-message w-full overflow-auto rounded-2xl rounded-bl-md border border-saffron/40 bg-saffron-soft px-4 py-3 text-[15px] leading-relaxed text-ink'
             >
                 <Markdown
-                    children={messageObject.text}
+                    children={messageObject.text || ''}
                     options={{
                         overrides: {
                             code: SyntaxHighlightedCode,
                         },
                     }}
                 />
+                {Array.isArray(messageObject.changedFiles) && messageObject.changedFiles.length > 0 && (
+                    <div className='mt-3 flex flex-wrap items-center gap-1.5 border-t border-saffron/30 pt-2.5'>
+                        <span className='text-xs font-medium text-saffron-deep'>Updated</span>
+                        {messageObject.changedFiles.map(f => (
+                            <button key={f} onClick={() => openFile(f)}
+                                className='rounded-md bg-white/80 px-2 py-0.5 font-mono text-xs text-ink hover:bg-white'>
+                                {f}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </div>)
     }
 
@@ -195,11 +244,19 @@ const ProjectView = ({ location }) => {
                 try { message = JSON.parse(data.message) } catch { /* plain text */ }
 
                 if (message.fileTree) {
-                    webContainer?.mount(message.fileTree)
                     setFileTree(message.fileTree)
+                    const changed = message.changedFiles?.length ? message.changedFiles : Object.keys(message.fileTree)
+                    if (changed[ 0 ]) openFile(changed[ 0 ])
                 }
                 addMessage(data)
             } else {
+                // They sent it, so they're not typing any more
+                setTypingUsers(prev => {
+                    if (!prev[ data.sender?._id ]) return prev
+                    const next = { ...prev }
+                    delete next[ data.sender._id ]
+                    return next
+                })
                 addMessage(data)
             }
         })
@@ -209,6 +266,30 @@ const ProjectView = ({ location }) => {
         socket.on('connect', () => setChatError(''))
         socket.on('connect_error', err => setChatError(`Chat not connected: ${err.message}`))
         socket.on('message-error', data => setChatError(data?.error || 'Message could not be sent.'))
+        socket.on('presence', data => setOnlineIds(new Set(data?.online || [])))
+        socket.on('ai-thinking', data => setAiThinking(Boolean(data?.isThinking)))
+
+        // Clear a typing indicator if we stop hearing from that person
+        const typingTimeouts = {}
+        socket.on('typing', ({ user: who, isTyping }) => {
+            if (!who?._id) return
+            clearTimeout(typingTimeouts[ who._id ])
+            setTypingUsers(prev => {
+                const next = { ...prev }
+                if (isTyping) next[ who._id ] = who.email
+                else delete next[ who._id ]
+                return next
+            })
+            if (isTyping) {
+                typingTimeouts[ who._id ] = setTimeout(() => {
+                    setTypingUsers(prev => {
+                        const next = { ...prev }
+                        delete next[ who._id ]
+                        return next
+                    })
+                }, 5000)
+            }
+        })
 
         // Load earlier messages
         axios.get(`/projects/messages/${location.state.project._id}`).then(res => {
@@ -259,37 +340,73 @@ const ProjectView = ({ location }) => {
         }
     }, [ messages ])
 
+    const writeTerminal = (chunk) => setTerminalLines(prev => appendOutput(prev, chunk))
+
     async function runProject() {
         if (!webContainer) return
         try {
+            setIsTerminalOpen(true)
             setRunStatus('installing')
             await webContainer.mount(fileTree)
 
+            writeTerminal('\n$ npm install\n')
             const installProcess = await webContainer.spawn("npm", [ "install" ])
-            installProcess.output.pipeTo(new WritableStream({
-                write(chunk) { console.log(chunk) }
-            }))
-            await installProcess.exit
+            installProcess.output.pipeTo(new WritableStream({ write: writeTerminal }))
+            const installCode = await installProcess.exit
+            if (installCode !== 0) {
+                writeTerminal(`\nnpm install failed (exit code ${installCode}).\n`)
+                setRunStatus('error')
+                return
+            }
 
             if (runProcess) {
                 runProcess.kill()
             }
 
+            writeTerminal('\n$ npm start\n')
             const tempRunProcess = await webContainer.spawn("npm", [ "start" ])
-            tempRunProcess.output.pipeTo(new WritableStream({
-                write(chunk) { console.log(chunk) }
-            }))
+            tempRunProcess.output.pipeTo(new WritableStream({ write: writeTerminal }))
             setRunProcess(tempRunProcess)
             setRunStatus('running')
-
-            webContainer.on('server-ready', (port, url) => {
-                setIframeUrl(url)
+            tempRunProcess.exit.then(code => {
+                if (code !== 0) {
+                    writeTerminal(`\nProcess exited with code ${code}.\n`)
+                    setRunStatus('error')
+                }
             })
+
+            if (!serverReadyBound.current) {
+                serverReadyBound.current = true
+                webContainer.on('server-ready', (port, url) => {
+                    writeTerminal(`\nApp is ready on port ${port}.\n`)
+                    setIframeUrl(url)
+                })
+            }
         } catch (err) {
-            console.log(err)
-            setRunStatus('idle')
+            writeTerminal(`\n${err.message}\n`)
+            setRunStatus('error')
         }
     }
+
+    function handleEditorChange(value) {
+        const file = currentFile
+        setFileTree(prev => {
+            const ft = { ...prev, [ file ]: { file: { contents: value } } }
+            // Save shortly after typing stops
+            clearTimeout(saveTimer.current)
+            saveTimer.current = setTimeout(() => saveFileTree(ft), 800)
+            return ft
+        })
+    }
+
+    const typingNames = Object.entries(typingUsers)
+        .filter(([ id ]) => String(id) !== String(user?._id))
+        .map(([ , email ]) => nameOf(email))
+    const typingText = typingNames.length === 0 ? ''
+        : typingNames.length === 1 ? `${typingNames[ 0 ]} is typing…`
+            : typingNames.length === 2 ? `${typingNames[ 0 ]} and ${typingNames[ 1 ]} are typing…`
+                : 'Several people are typing…'
+    const onlineCount = (project.users || []).filter(u => onlineIds.has(String(u._id || u))).length
 
     const isMine = (msg) => String(msg.sender?._id) === String(user?._id)
     const isAi = (msg) => msg.sender?._id === 'ai'
@@ -307,11 +424,11 @@ const ProjectView = ({ location }) => {
                     <div className='min-w-0 flex-grow'>
                         <h1 className='truncate text-lg font-bold leading-tight'>{project.name}</h1>
                         <button onClick={() => setIsSidePanelOpen(true)} className='text-xs text-white/60 underline-offset-2 hover:text-white hover:underline'>
-                            {(project.users || []).length} {(project.users || []).length === 1 ? 'member' : 'members'}
+                            {(project.users || []).length} {(project.users || []).length === 1 ? 'member' : 'members'}, {onlineCount} online
                         </button>
                     </div>
                     <button onClick={() => setIsSidePanelOpen(true)} aria-label="Show collaborators" className='hidden sm:block'>
-                        <AvatarStack users={(project.users || []).filter(u => u && u.email)} max={3} />
+                        <AvatarStack users={(project.users || []).filter(u => u && u.email)} max={3} onlineIds={onlineIds} />
                     </button>
                     <button onClick={() => setIsModalOpen(true)} className='btn bg-saffron px-3 py-2 text-ink hover:bg-white' aria-label="Add collaborators">
                         <i className="ri-user-add-line" aria-hidden="true"></i>
@@ -354,6 +471,14 @@ const ProjectView = ({ location }) => {
                     })}
                 </div>
 
+                <p className='h-6 px-5 text-xs text-mist' aria-live="polite">
+                    {aiThinking ? (
+                        <span className='inline-flex items-center gap-1.5 font-medium text-saffron-deep'>
+                            <i className="ri-sparkling-2-fill animate-pulse" aria-hidden="true"></i>
+                            AI is working on it…
+                        </span>
+                    ) : typingText}
+                </p>
                 {chatError && (
                     <p role="alert" className='mx-4 mb-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700'>{chatError}</p>
                 )}
@@ -361,7 +486,7 @@ const ProjectView = ({ location }) => {
                     <div className='flex items-center gap-2 rounded-2xl border border-line bg-sky px-2 focus-within:border-ink'>
                         <input
                             value={message}
-                            onChange={(e) => setMessage(e.target.value)}
+                            onChange={(e) => { setMessage(e.target.value); if (e.target.value) notifyTyping(); else stopTyping() }}
                             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send() } }}
                             aria-label="Message"
                             className='min-w-0 flex-grow bg-transparent px-2 py-3 text-[15px] outline-none placeholder:text-mist'
@@ -389,10 +514,12 @@ const ProjectView = ({ location }) => {
                     <ul className="flex flex-col p-2">
                         {project.users && project.users.map(member => (
                             <li key={member._id || member} className="flex items-center gap-3 rounded-xl p-3">
-                                <Avatar email={member.email} size="md" />
+                                <Avatar email={member.email} size="md" online={onlineIds.has(String(member._id))} />
                                 <div className='min-w-0'>
                                     <p className='truncate font-medium'>{member.email}</p>
-                                    {String(member._id) === String(user?._id) && <p className='text-xs text-mist'>You</p>}
+                                    <p className='text-xs text-mist'>
+                                        {String(member._id) === String(user?._id) ? 'You' : onlineIds.has(String(member._id)) ? 'Online now' : 'Offline'}
+                                    </p>
                                 </div>
                             </li>
                         ))}
@@ -415,10 +542,7 @@ const ProjectView = ({ location }) => {
                         {Object.keys(fileTree).map((file) => (
                             <button
                                 key={file}
-                                onClick={() => {
-                                    setCurrentFile(file)
-                                    setOpenFiles([ ...new Set([ ...openFiles, file ]) ])
-                                }}
+                                onClick={() => openFile(file)}
                                 className={`flex items-center gap-2 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${currentFile === file ? 'bg-ink text-white' : 'text-ink hover:bg-sky'}`}>
                                 <i className="ri-file-code-line opacity-70" aria-hidden="true"></i>
                                 <span className='truncate'>{file}</span>
@@ -455,36 +579,28 @@ const ProjectView = ({ location }) => {
                         </div>
                     </div>
 
-                    <div className="flex min-h-0 flex-grow overflow-auto">
+                    <div className="flex min-h-0 flex-grow overflow-hidden">
                         {fileTree[ currentFile ] ? (
-                            <div className="code-editor-area h-full flex-grow overflow-auto px-2 py-3 text-white/90">
-                                <pre className="hljs h-full">
-                                    <code
-                                        className="hljs h-full outline-none"
-                                        contentEditable
-                                        suppressContentEditableWarning
-                                        spellCheck={false}
-                                        onBlur={(e) => {
-                                            const updatedContent = e.target.innerText;
-                                            const ft = {
-                                                ...fileTree,
-                                                [ currentFile ]: {
-                                                    file: {
-                                                        contents: updatedContent
-                                                    }
-                                                }
-                                            }
-                                            setFileTree(ft)
-                                            saveFileTree(ft)
-                                        }}
-                                        dangerouslySetInnerHTML={{ __html: hljs.highlight('javascript', fileTree[ currentFile ].file.contents).value }}
-                                        style={{
-                                            whiteSpace: 'pre-wrap',
-                                            paddingBottom: '25rem',
-                                            counterSet: 'line-numbering',
-                                        }}
-                                    />
-                                </pre>
+                            <div className="h-full min-w-0 flex-grow">
+                                <Editor
+                                    path={currentFile}
+                                    language={languageFor(currentFile)}
+                                    value={fileTree[ currentFile ].file.contents}
+                                    theme="chatsphere"
+                                    onChange={(value) => handleEditorChange(value ?? '')}
+                                    loading={<p className='p-4 text-sm text-white/50'>Loading editor…</p>}
+                                    options={{
+                                        fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+                                        fontSize: 13,
+                                        lineHeight: 22,
+                                        minimap: { enabled: false },
+                                        scrollBeyondLastLine: false,
+                                        automaticLayout: true,
+                                        padding: { top: 12 },
+                                        tabSize: 2,
+                                        renderLineHighlight: 'line',
+                                    }}
+                                />
                             </div>
                         ) : (
                             <div className='m-auto max-w-sm px-6 text-center'>
@@ -492,11 +608,19 @@ const ProjectView = ({ location }) => {
                                     {hasFiles ? 'Pick a file to open it' : 'Code from @ai shows up here'}
                                 </p>
                                 <p className='mt-1 text-sm text-white/50'>
-                                    {hasFiles ? 'Changes save when you click outside the editor.' : 'Then press Run to install and start it right in your browser.'}
+                                    {hasFiles ? 'Your edits save automatically.' : 'Then press Run to install and start it right in your browser.'}
                                 </p>
                             </div>
                         )}
                     </div>
+
+                    <TerminalPanel
+                        lines={terminalLines}
+                        isOpen={isTerminalOpen}
+                        status={runStatus}
+                        onToggle={() => setIsTerminalOpen(o => !o)}
+                        onClear={() => setTerminalLines([])}
+                    />
                 </div>
 
                 {iframeUrl && webContainer && (

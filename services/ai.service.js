@@ -100,7 +100,55 @@ const model = genAI.getGenerativeModel({
     `,
 });
 
-export const generateResult = async (prompt) => {
+const MAX_FILE_CONTEXT = 40000; // characters of file contents sent to the model
+
+function describeFiles(fileTree = {}) {
+  const names = Object.keys(fileTree);
+  if (names.length === 0) return "The project has no files yet.";
+  let used = 0;
+  const parts = [];
+  for (const name of names) {
+    const contents = fileTree[name]?.file?.contents ?? "";
+    if (used + contents.length > MAX_FILE_CONTEXT) {
+      parts.push(`--- ${name} (contents omitted, too long)`);
+      continue;
+    }
+    used += contents.length;
+    parts.push(`--- ${name}\n${contents}`);
+  }
+  return parts.join("\n\n");
+}
+
+function describeHistory(history = []) {
+  if (history.length === 0) return "(no earlier messages)";
+  return history.map(m => {
+    let text = m.message;
+    if (m.sender?._id === "ai") {
+      try { text = JSON.parse(m.message).text || text; } catch { /* keep raw */ }
+    }
+    return `${m.sender?._id === "ai" ? "AI" : m.sender?.email}: ${String(text).slice(0, 1500)}`;
+  }).join("\n");
+}
+
+// Accepts either a plain prompt string or { request, requestedBy, fileTree, history }
+export const generateResult = async (input) => {
+  const prompt = typeof input === "string" ? input : `You are the AI assistant inside a team chat for a coding project.
+
+CURRENT PROJECT FILES
+${describeFiles(input.fileTree)}
+
+RECENT TEAM CONVERSATION (oldest first)
+${describeHistory(input.history)}
+
+NEW REQUEST from ${input.requestedBy}:
+${input.request}
+
+Rules for your JSON response:
+- "text": your reply to the team (markdown allowed).
+- Only include "fileTree" if you create or change files. Include ONLY the files you created or changed, each with its full new contents. Files you leave out stay as they are.
+- Build on the existing files instead of starting over, unless asked to.
+- Include "buildCommand"/"startCommand" only when they change.`;
+
   const result = await model.generateContent(prompt);
 
   return result.response.text();

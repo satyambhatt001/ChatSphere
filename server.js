@@ -16,6 +16,13 @@ const port = process.env.PORT || 3000;
 
 
 const server = http.createServer(app);
+
+// Who is online in a project: unique user ids across that room's sockets
+async function broadcastPresence(io, roomId) {
+    const sockets = await io.in(roomId).fetchSockets();
+    const online = [ ...new Set(sockets.map(s => s.user?._id).filter(Boolean)) ];
+    io.to(roomId).emit('presence', { online });
+}
 const io = new Server(server, {
     cors: {
         origin: '*'
@@ -85,6 +92,15 @@ io.on('connection', socket => {
 
 
     socket.join(socket.roomId);
+    broadcastPresence(io, socket.roomId).catch(() => {});
+
+    // Typing indicator: relay to everyone else in the project
+    socket.on('typing', data => {
+        socket.broadcast.to(socket.roomId).emit('typing', {
+            user: socket.user,
+            isTyping: Boolean(data?.isTyping),
+        });
+    });
 
     socket.on('project-message', async data => {
         try {
@@ -110,10 +126,37 @@ io.on('connection', socket => {
             console.log(`chat: ${socket.user.email} -> "${socket.project.name}" (delivered live to ${listeners} other window(s))`);
 
             if (message.includes('@ai')) {
-                const prompt = message.replace('@ai', '').trim();
+                const request = message.replace('@ai', '').trim();
+                io.to(socket.roomId).emit('ai-thinking', { isThinking: true, requestedBy: socket.user });
+
                 let aiText;
                 try {
-                    aiText = await generateResult(prompt);
+                    // Give the AI the project as it is now: files + recent conversation
+                    const [ freshProject, recent ] = await Promise.all([
+                        projectModel.findById(socket.project._id).lean(),
+                        messageModel.find({ project: socket.project._id })
+                            .sort({ createdAt: -1 }).limit(21).lean(),
+                    ]);
+                    const currentTree = freshProject?.fileTree || {};
+
+                    aiText = await generateResult({
+                        request,
+                        requestedBy: socket.user.email,
+                        fileTree: currentTree,
+                        history: recent.reverse().slice(0, -1), // exclude the message just sent
+                    });
+
+                    // Merge changed/new files into the project's files and save them
+                    let parsed = null;
+                    try { parsed = JSON.parse(aiText); } catch { /* plain text reply */ }
+                    if (parsed?.fileTree && typeof parsed.fileTree === 'object') {
+                        const changedFiles = Object.keys(parsed.fileTree);
+                        const merged = { ...currentTree, ...parsed.fileTree };
+                        await projectModel.updateOne({ _id: socket.project._id }, { fileTree: merged });
+                        parsed.fileTree = merged;
+                        parsed.changedFiles = changedFiles;
+                        aiText = JSON.stringify(parsed);
+                    }
                 } catch (err) {
                     console.error('AI error:', err.message);
                     aiText = JSON.stringify({
@@ -129,6 +172,7 @@ io.on('connection', socket => {
                     message: aiText,
                 });
 
+                io.to(socket.roomId).emit('ai-thinking', { isThinking: false });
                 io.to(socket.roomId).emit('project-message', {
                     _id: aiSaved._id,
                     message: aiSaved.message,
@@ -139,13 +183,16 @@ io.on('connection', socket => {
         } catch (err) {
             // Never let one bad message crash the server
             console.error('project-message error:', err);
+            io.to(socket.roomId).emit('ai-thinking', { isThinking: false });
             socket.emit('message-error', { error: 'Message could not be sent.' });
         }
     })
 
     socket.on('disconnect', () => {
         console.log(`chat: ${socket.user?.email} left project "${socket.project?.name}"`);
+        socket.broadcast.to(socket.roomId).emit('typing', { user: socket.user, isTyping: false });
         socket.leave(socket.roomId)
+        broadcastPresence(io, socket.roomId).catch(() => {});
     });
 });
 
