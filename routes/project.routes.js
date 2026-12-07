@@ -12,6 +12,14 @@ router.post(
   projectController.createProject
 );
 
+router.put(
+  "/add-user-by-code",
+  authMiddleware.authUser,
+  body("projectId").isString().withMessage("Project ID is required"),
+  body("code").isString().withMessage("ID is required"),
+  projectController.addUserByCode
+);
+
 router.get("/all", authMiddleware.authUser, projectController.getAllProject);
 
 router.put(

@@ -10,6 +10,8 @@ import projectModel from './models/project.model.js';
 import userModel from './models/user.model.js';
 import messageModel from './models/message.model.js';
 import { generateResult } from './services/ai.service.js';
+import { setIO } from './services/realtime.js';
+import { handleDirectChatSocket } from './services/directChat.socket.js';
 
 const port = process.env.PORT || 3000;
 
@@ -28,62 +30,50 @@ const io = new Server(server, {
         origin: '*'
     }
 });
+setIO(io);
 
+
+const reject = (next, reason) => {
+    console.log('chat connection rejected:', reason);
+    return next(new Error(reason));
+};
 
 io.use(async (socket, next) => {
-
     try {
-
         const token = socket.handshake.auth?.token || socket.handshake.headers.authorization?.split(' ')[ 1 ];
-        const projectId = socket.handshake.query.projectId;
-
-        if (!mongoose.Types.ObjectId.isValid(projectId)) {
-            console.log('chat connection rejected:', 'Invalid projectId'); return next(new Error('Invalid projectId'));
-        }
-
-
-        socket.project = await projectModel.findById(projectId);
-
-
-        if (!token) {
-            console.log('chat connection rejected:', 'Authentication error'); return next(new Error('Authentication error'))
-        }
+        if (!token) return reject(next, 'Authentication error');
 
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-        if (!decoded) {
-            console.log('chat connection rejected:', 'Authentication error'); return next(new Error('Authentication error'))
-        }
-
-
-        if (!socket.project) {
-            console.log('chat connection rejected:', 'Project not found'); return next(new Error('Project not found'))
-        }
-
-        const dbUser = await userModel.findOne({ email: decoded.email });
-        if (!dbUser) {
-            console.log('chat connection rejected:', 'Authentication error'); return next(new Error('Authentication error'))
-        }
-
-        // Only members of the project may join its chat
-        const isMember = socket.project.users.some(id => id.toString() === dbUser._id.toString());
-        if (!isMember) {
-            console.log('chat connection rejected:', 'You are not a member of this project'); return next(new Error('You are not a member of this project'))
-        }
+        const dbUser = decoded && await userModel.findOne({ email: decoded.email });
+        if (!dbUser) return reject(next, 'Authentication error');
 
         socket.user = { _id: dbUser._id.toString(), email: dbUser.email };
 
+        const projectId = socket.handshake.query.projectId;
+        if (!projectId) {
+            // Personal connection: 1-to-1 chats, requests, contact presence
+            socket.scope = 'user';
+            return next();
+        }
+
+        if (!mongoose.Types.ObjectId.isValid(projectId)) return reject(next, 'Invalid projectId');
+        socket.project = await projectModel.findById(projectId);
+        if (!socket.project) return reject(next, 'Project not found');
+
+        // Only members of the project may join its chat
+        const isMember = socket.project.users.some(id => id.toString() === dbUser._id.toString());
+        if (!isMember) return reject(next, 'You are not a member of this project');
+
+        socket.scope = 'project';
         next();
-
     } catch (error) {
-        console.log('chat connection rejected:', error.message)
-        next(error)
+        reject(next, error.message);
     }
-
-})
-
+});
 
 io.on('connection', socket => {
+    if (socket.scope === 'user') return handleDirectChatSocket(io, socket);
+
     socket.roomId = socket.project._id.toString()
 
 

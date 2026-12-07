@@ -2,13 +2,13 @@ import React, { useContext, useState, useEffect, useRef } from 'react'
 import { UserContext } from '../context/user.context'
 import axios from "../config/axios"
 import { useNavigate } from 'react-router-dom'
-import Logo from '../components/Logo'
-import Avatar, { AvatarStack } from '../components/Avatar'
+import AppHeader from '../components/AppHeader'
+import { AvatarStack } from '../components/Avatar'
 import { apiErrorMessage } from '../utils/apiError'
 
 const Home = () => {
 
-    const { user, setUser } = useContext(UserContext)
+    const { user } = useContext(UserContext)
     const [ isModalOpen, setIsModalOpen ] = useState(false)
     const [ projectName, setProjectName ] = useState('')
     const [ project, setProject ] = useState([])
@@ -53,13 +53,6 @@ const Home = () => {
             .finally(() => setIsCreating(false))
     }
 
-    function logout() {
-        axios.get('/users/logout').catch(() => { /* log out locally either way */ })
-        localStorage.removeItem('token')
-        setUser(null)
-        navigate('/login')
-    }
-
     useEffect(() => {
         const loadProjects = () => {
             axios.get('/projects/all').then((res) => {
@@ -85,21 +78,9 @@ const Home = () => {
 
     return (
         <div className="min-h-screen">
-            <header className="border-b border-line bg-paper">
-                <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-                    <Logo />
-                    <div className="flex items-center gap-3">
-                        <span className="hidden text-sm text-mist sm:inline">{user?.email}</span>
-                        <Avatar email={user?.email} size="sm" />
-                        <button onClick={logout} className="btn-ghost">
-                            <i className="ri-logout-box-r-line" aria-hidden="true"></i>
-                            Log out
-                        </button>
-                    </div>
-                </div>
-            </header>
+            <AppHeader />
 
-            <main className="mx-auto max-w-6xl px-6 py-12">
+            <main className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
                 <div className="flex flex-wrap items-end justify-between gap-4">
                     <div>
                         <h1 className="text-4xl font-extrabold">Your projects</h1>

@@ -1,6 +1,23 @@
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
+import crypto from "crypto";
+
+// Readable IDs: no 0/O, 1/I/L to avoid mix-ups when read aloud or typed
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+export function generateUserCode() {
+  const bytes = crypto.randomBytes(6);
+  let code = "";
+  for (const b of bytes) code += CODE_ALPHABET[b % CODE_ALPHABET.length];
+  return `CS-${code}`;
+}
+
+// Accepts "cs-7k4q9p", "7K4Q9P", " CS 7K4Q9P " etc.
+export function normalizeUserCode(input = "") {
+  const raw = String(input).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^CS/, "");
+  return raw.length === 6 ? `CS-${raw}` : null;
+}
 
 const userSchema = new mongoose.Schema({
   email: {
@@ -18,7 +35,35 @@ const userSchema = new mongoose.Schema({
     required: true, 
     select: false,
   },
+
+  // Public ID that other people enter to send a chat request
+  userCode: {
+    type: String,
+    unique: true,
+    sparse: true,
+    index: true,
+  },
 });
+
+// Give every new user a unique code (retry on the rare collision)
+userSchema.pre("save", async function () {
+  if (this.userCode) return;
+  for (let i = 0; i < 5; i++) {
+    const code = generateUserCode();
+    const taken = await this.constructor.exists({ userCode: code });
+    if (!taken) { this.userCode = code; return; }
+  }
+  throw new Error("Could not generate a unique ID, please try again");
+});
+
+// Existing accounts created before IDs existed get one on startup
+userSchema.statics.backfillUserCodes = async function () {
+  const missing = await this.find({ $or: [ { userCode: { $exists: false } }, { userCode: null } ] });
+  for (const user of missing) {
+    await user.save();
+  }
+  return missing.length;
+};
 
 userSchema.statics.hashPassword = async function (password) {
   return await bcrypt.hash(password, 10);
@@ -29,7 +74,7 @@ userSchema.methods.isValidPassword = async function (password) {
 };
 
 userSchema.methods.generateJWT = async function () {
-  return jwt.sign({ email: this.email }, process.env.JWT_SECRET, {
+  return jwt.sign({ email: this.email, _id: this._id.toString() }, process.env.JWT_SECRET, {
     expiresIn: "24h",
   });
 };

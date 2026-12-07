@@ -44,7 +44,7 @@ const Project = () => {
 }
 
 function RedirectHome({ navigate }) {
-    useEffect(() => { navigate('/') }, [ navigate ])
+    useEffect(() => { navigate('/projects') }, [ navigate ])
     return null
 }
 
@@ -60,7 +60,8 @@ const ProjectView = ({ location }) => {
     const { user } = useContext(UserContext)
     const messageBox = React.createRef()
 
-    const [ users, setUsers ] = useState([])
+    const [ users, setUsers ] = useState([]) // your chat contacts
+    const [ collabCode, setCollabCode ] = useState('')
     const [ collabError, setCollabError ] = useState('')
     const [ chatError, setChatError ] = useState('')
     const [ isAdding, setIsAdding ] = useState(false)
@@ -141,6 +142,25 @@ const ProjectView = ({ location }) => {
         setIsModalOpen(false)
         setSelectedUserId(new Set())
         setCollabError('')
+        setCollabCode('')
+    }
+
+    function addByCode(e) {
+        e.preventDefault()
+        if (!collabCode.trim()) return
+        setCollabError('')
+        setIsAdding(true)
+        axios.put('/projects/add-user-by-code', {
+            projectId: location.state.project._id,
+            code: collabCode,
+        }).then(res => {
+            setProject(res.data.project)
+            closeCollabModal()
+            setIsSidePanelOpen(true)
+        }).catch(err => {
+            const data = err.response?.data
+            setCollabError(data?.error || data?.errors?.[ 0 ]?.msg || 'Could not add that person. Please try again.')
+        }).finally(() => setIsAdding(false))
     }
 
     // Users who aren't in this project yet
@@ -304,9 +324,10 @@ const ProjectView = ({ location }) => {
             setFileTree(p?.fileTree || {})
         }).catch(err => console.log(err))
 
-        axios.get('/users/all').then(res => {
+        // Your chat contacts, for quick picking in "Add collaborators"
+        axios.get('/connections').then(res => {
 
-            setUsers(res.data.users)
+            setUsers((res.data.chats || []).map(c => c.other))
 
         }).catch(err => {
 
@@ -418,7 +439,7 @@ const ProjectView = ({ location }) => {
             {/* ---------- Chat ---------- */}
             <section className="relative flex h-screen w-full min-w-0 flex-col border-r border-line bg-sky md:w-[400px] md:min-w-[400px]">
                 <header className='flex items-center gap-3 bg-ink px-4 py-3 text-white'>
-                    <button onClick={() => navigate('/')} className='rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white' aria-label="Back to projects">
+                    <button onClick={() => navigate('/projects')} className='rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white' aria-label="Back to projects">
                         <i className="ri-arrow-left-line text-lg" aria-hidden="true"></i>
                     </button>
                     <div className='min-w-0 flex-grow'>
@@ -647,19 +668,35 @@ const ProjectView = ({ location }) => {
                         <header className='flex items-start justify-between'>
                             <div>
                                 <h2 id="add-people-title" className='text-2xl font-bold'>Add collaborators</h2>
-                                <p className='mt-1 text-sm text-mist'>They’ll see {project.name} on their home page and can join the chat.</p>
+                                <p className='mt-1 text-sm text-mist'>They’ll see {project.name} in their Projects and can join the chat.</p>
                             </div>
                             <button onClick={closeCollabModal} className='rounded-lg p-1.5 text-mist hover:bg-sky hover:text-ink' aria-label="Close">
                                 <i className="ri-close-line text-lg" aria-hidden="true"></i>
                             </button>
                         </header>
 
-                        <ul className="mt-5 flex min-h-0 flex-col gap-1 overflow-auto">
+                        <form onSubmit={addByCode} className='mt-5'>
+                            <label htmlFor="collab-code" className='label'>Add by ChatSphere ID</label>
+                            <div className='flex gap-2'>
+                                <input
+                                    id="collab-code"
+                                    value={collabCode}
+                                    onChange={(e) => setCollabCode(e.target.value.toUpperCase())}
+                                    placeholder='e.g. CS-7K4Q9P'
+                                    autoComplete="off"
+                                    spellCheck={false}
+                                    className='field py-2.5 font-mono tracking-wide placeholder:font-sans placeholder:tracking-normal' />
+                                <button type="submit" disabled={isAdding || !collabCode.trim()} className='btn-ink shrink-0'>Add</button>
+                            </div>
+                        </form>
+
+                        <p className='mt-6 text-sm font-semibold'>Or pick from your chats</p>
+                        <ul className="mt-2 flex min-h-0 flex-col gap-1 overflow-auto">
                             {availableUsers.length === 0 && (
                                 <li className='rounded-2xl bg-sky p-4 text-sm text-mist'>
                                     {users.length === 0
-                                        ? 'No one else has an account yet. Ask a teammate to sign up (or create a second account in an incognito window), then come back here.'
-                                        : 'Everyone with an account is already in this project.'}
+                                        ? 'People you chat with appear here. You can also add anyone by their ID above.'
+                                        : 'Everyone you chat with is already in this project.'}
                                 </li>
                             )}
                             {availableUsers.map(u => {
@@ -671,7 +708,10 @@ const ProjectView = ({ location }) => {
                                             aria-pressed={selected}
                                             className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left transition-colors ${selected ? 'bg-ink text-white' : 'hover:bg-sky'}`}>
                                             <Avatar email={u.email} size="md" />
-                                            <span className='min-w-0 flex-grow truncate font-medium'>{u.email}</span>
+                                            <span className='min-w-0 flex-grow'>
+                                                <span className='block truncate font-medium'>{u.email}</span>
+                                                <span className={`block font-mono text-xs ${selected ? 'text-white/60' : 'text-mist'}`}>{u.userCode}</span>
+                                            </span>
                                             <i className={`text-xl ${selected ? 'ri-checkbox-circle-fill text-saffron' : 'ri-checkbox-blank-circle-line text-line'}`} aria-hidden="true"></i>
                                         </button>
                                     </li>
@@ -686,9 +726,9 @@ const ProjectView = ({ location }) => {
                             <button onClick={closeCollabModal} className='btn-ghost'>Cancel</button>
                             <button
                                 onClick={addCollaborators}
-                                disabled={isAdding || availableUsers.length === 0}
+                                disabled={isAdding || selectedUserId.size === 0}
                                 className='btn-ink'>
-                                {isAdding ? 'Adding…' : selectedUserId.size > 1 ? `Add ${selectedUserId.size} people` : 'Add to project'}
+                                {isAdding ? 'Adding…' : selectedUserId.size > 1 ? `Add ${selectedUserId.size} people` : 'Add selected'}
                             </button>
                         </div>
                     </div>

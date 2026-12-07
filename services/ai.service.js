@@ -153,3 +153,25 @@ Rules for your JSON response:
 
   return result.response.text();
 };
+
+// Text-only answers for 1-to-1 chats (no files)
+export const answerInChat = async ({ request, requestedBy, history = [] }) => {
+  const prompt = `You are the AI assistant inside a private 1-to-1 chat between two people.
+
+RECENT CONVERSATION (oldest first)
+${describeHistory(history)}
+
+QUESTION from ${requestedBy}:
+${request}
+
+Reply as JSON with only a "text" field (markdown allowed). Do not include "fileTree" or any commands; this chat has no code workspace. Keep it concise.`;
+
+  const result = await model.generateContent(prompt);
+  const raw = result.response.text();
+  try {
+    const parsed = JSON.parse(raw);
+    return JSON.stringify({ text: parsed.text || "" });
+  } catch {
+    return JSON.stringify({ text: raw });
+  }
+};
